@@ -1,0 +1,13 @@
+.git
+.vercel
+tests/
+**/__pycache__/
+*.pyc
+*.md
+!README.md
+dev_server.py
+.env
+.env.*
+.playwright-mcp
+eval/
+PITCH.md

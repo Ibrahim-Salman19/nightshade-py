@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2312091f%27/%3E%3Cpath d=%27M20 7a10 10 0 1 0 6 16A8 8 0 0 1 20 7z%27 fill=%27%23a78bfa%27/%3E%3C/svg%3E">
+<title>Nightshade-Py · Prove it's your code</title>
+<meta name="description" content="Nightshade-Py hides a secret, keyed fingerprint in Python source code that survives formatters, renaming and AI rewrites, and proves provenance with a p-value.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#09080d; --bg2:#0e0c15; --panel:#13101c; --panel2:#191524; --panel3:#211b30;
+  --line:#2a2340; --line2:#382f55;
+  --text:#ece9f5; --muted:#a8a1bd; --dim:#8c85a8;
+  --accent:#9b6cff; --accent2:#c6a8ff; --deep:#3b1a78;
+  --ok:#3ddc97; --ok-t:#6ef0b4; --warn:#f5b84a; --warn-t:#ffcd73; --bad:#ff6b81; --bad-t:#ff8fa0; --none:#8a84a3;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.55;
+  background-image:
+    radial-gradient(900px 480px at 15% -10%, rgba(123,63,228,.22), transparent 60%),
+    radial-gradient(700px 420px at 95% 0%, rgba(80,30,160,.18), transparent 60%);
+  background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent2)}
+code,kbd,pre,textarea,.mono{font-family:var(--mono)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 24px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+
+/* header */
+header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(12px);background:rgba(9,8,13,.72);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:16px;height:64px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--text)}
+.brand svg{flex:none}
+.brand b{font-size:18px;font-weight:800;letter-spacing:-.01em}
+.brand span{color:var(--muted);font-size:13px;font-weight:500}
+.top nav{display:flex;gap:4px;margin-left:24px}
+.top nav a{color:var(--muted);text-decoration:none;font-size:13.5px;font-weight:500;padding:6px 10px;border-radius:8px}
+.top nav a:hover{color:var(--text);background:var(--panel2)}
+.top .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;border:1px solid var(--line2);background:var(--panel);font-size:12.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:var(--none)}
+.pill.ok{color:var(--ok-t);border-color:rgba(61,220,151,.35)} .pill.ok .dot{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.pill.warn{color:var(--warn-t);border-color:rgba(245,184,74,.35)} .pill.warn .dot{background:var(--warn)}
+.pill.bad{color:var(--bad-t);border-color:rgba(255,107,129,.35)} .pill.bad .dot{background:var(--bad)}
+
+/* hero */
+.hero{padding:56px 0 28px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent2);background:rgba(155,108,255,.1);border:1px solid rgba(155,108,255,.3);padding:5px 12px;border-radius:999px}
+.hero h1{font-size:clamp(36px,5.4vw,64px);line-height:1.04;letter-spacing:-.035em;margin:18px 0 14px;font-weight:800}
+.hero h1 em{font-style:normal;background:linear-gradient(90deg,#c6a8ff,#9b6cff 45%,#7b3fe4);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{max-width:760px;color:var(--muted);font-size:18px;margin:0 0 26px}
+.hero p.lead strong{color:var(--text);font-weight:600}
+.facts{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:28px}
+.fact{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text);background:var(--panel);border:1px solid var(--line);padding:8px 12px;border-radius:10px}
+.fact svg{color:var(--accent2);flex:none}
+.cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cta small{color:var(--dim);font-size:13px}
+
+/* buttons */
+.btn{appearance:none;border:1px solid transparent;border-radius:10px;padding:10px 16px;font:600 14px/1.2 var(--sans);cursor:pointer;display:inline-flex;align-items:center;gap:8px;color:var(--text);background:var(--panel3);border-color:var(--line2);transition:transform .08s,background .15s,border-color .15s,opacity .15s;white-space:nowrap}
+.btn:hover{background:#2a2240;border-color:#4a3f6e}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:linear-gradient(180deg,#a47aff,#7b46ea);border-color:#a47aff;color:#fff;box-shadow:0 6px 24px -8px rgba(155,108,255,.7)}
+.btn.primary:hover{background:linear-gradient(180deg,#b08bff,#8653f0)}
+.btn.big{padding:13px 22px;font-size:15px;border-radius:12px}
+.btn.sm{padding:7px 11px;font-size:12.5px;border-radius:8px}
+.btn[disabled]{opacity:.5;cursor:not-allowed;transform:none}
+.btn.busy{opacity:.85;cursor:progress}
+.btn.busy::before{content:"";width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+.btn .tag{font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:6px;background:rgba(245,184,74,.15);color:var(--warn-t);letter-spacing:.02em}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* sections */
+section.step{padding:34px 0 10px;scroll-margin-top:70px}
+.sec-head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.sec-head .num{font:700 12px var(--mono);color:var(--accent2);letter-spacing:.12em;text-transform:uppercase}
+.sec-head h2{margin:4px 0 0;font-size:28px;letter-spacing:-.02em;font-weight:800}
+.sec-head p{margin:6px 0 0;color:var(--muted);max-width:720px}
+.sec-head .grow{flex:1;min-width:280px}
+.card{background:linear-gradient(180deg,var(--panel),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.card-h{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.card-h h3{margin:0;font-size:14px;font-weight:700;letter-spacing:.01em}
+.card-h .sub{color:var(--dim);font-size:12.5px}
+.card-h .sp{flex:1}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.grid-attack{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px}
+.grid-verify{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media (max-width:980px){.grid2,.grid-attack,.grid-verify{grid-template-columns:minmax(0,1fr)}.top nav{display:none}}
+@media (max-width:560px){.wrap{padding:0 14px}.brand span{display:none}.hero{padding-top:34px}}
+
+/* inputs */
+label.lbl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;letter-spacing:.02em}
+textarea.code{width:100%;min-height:420px;resize:vertical;background:#0b0911;color:#e6e1f3;border:1px solid var(--line);border-radius:10px;padding:14px;font-size:12.8px;line-height:1.6;tab-size:4;white-space:pre;overflow:auto}
+textarea.code:focus,input.key:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(155,108,255,.2)}
+.keyrow{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px}
+.keyrow .field{flex:1;min-width:200px}
+.keywrap{position:relative}
+.keywrap svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dim)}
+input.key{width:100%;background:#0b0911;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px 12px 10px 34px;font:500 13.5px var(--mono)}
+
+/* code view */
+.codeview{background:#0b0911;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:520px;min-height:420px;font:12.8px/1.6 var(--mono);padding:8px 0}
+.codeview.short{min-height:0;max-height:440px}
+.ln{display:flex;width:max-content;min-width:100%;padding-right:14px}
+.ln .g{flex:none;width:38px;text-align:right;padding-right:8px;color:#4f4868;user-select:none}
+.ln .s{flex:none;width:18px;text-align:center;color:#4f4868;user-select:none}
+.ln .c{white-space:pre;flex:1;padding-right:14px}
+.ln.add{background:rgba(155,108,255,.13);box-shadow:inset 3px 0 0 var(--accent)}
+.ln.add .s{color:var(--accent2)}
+.ln.del{background:rgba(255,107,129,.08);box-shadow:inset 3px 0 0 rgba(255,107,129,.7)}
+.ln.del .s{color:var(--bad-t)}
+.ln.del .c{color:#c9a3ad}
+.ln.add mark{background:rgba(155,108,255,.42);color:#fff;border-radius:3px;padding:0 1px}
+.ln.del mark{background:rgba(255,107,129,.32);color:#ffd9df;border-radius:3px;padding:0 1px}
+.ln.flash{animation:flash 1.4s ease}
+@keyframes flash{0%,40%{background:rgba(198,168,255,.35)}}
+.chips{display:flex;gap:4px;flex:none;align-items:center}
+.chip{font:600 10px/1 var(--mono);padding:3px 5px;border-radius:5px;border:1px solid var(--line2);color:var(--muted);background:var(--panel2);cursor:help}
+.chip.on{border-color:rgba(155,108,255,.6);color:#e4d6ff;background:rgba(155,108,255,.22)}
+.chip.m{border-color:rgba(61,220,151,.45);color:var(--ok-t);background:rgba(61,220,151,.1)}
+.chip.x{border-color:rgba(255,107,129,.45);color:var(--bad-t);background:rgba(255,107,129,.1)}
+.t-kw{color:#c6a8ff}.t-str{color:#8fd9ab}.t-com{color:#6f6888;font-style:italic}.t-num{color:#f5b84a}.t-bi{color:#7cc4ff}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;color:var(--dim);min-height:400px;padding:24px;font-family:var(--sans);font-size:14px}
+.empty svg{color:#4a4166}
+.seg{display:inline-flex;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:3px}
+.seg button{appearance:none;border:0;background:none;color:var(--muted);font:600 12px var(--sans);padding:5px 10px;border-radius:6px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--panel3);color:var(--text)}
+.note{font-size:12.5px;color:var(--dim);margin-top:8px}
+
+/* stat tiles */
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+@media (max-width:760px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
+.tile .k{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+.tile .v{font:700 30px/1.15 var(--sans);letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:12px;color:var(--dim);margin-top:2px}
+.tile.good{border-color:rgba(61,220,151,.35);background:linear-gradient(180deg,rgba(61,220,151,.08),var(--panel))}
+.tile.good .v{color:var(--ok-t);font-size:22px;padding-top:6px}
+.tile.badt{border-color:rgba(255,107,129,.4)}
+.tile.badt .v{color:var(--bad-t);font-size:22px;padding-top:6px}
+.tile::after{content:"";position:absolute;right:-30px;top:-30px;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,rgba(155,108,255,.16),transparent 70%)}
+
+/* tables */
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table.tbl{width:100%;border-collapse:collapse;font-size:13.2px}
+.tbl th{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:700;padding:10px 10px;border-bottom:1px solid var(--line);background:var(--bg2);white-space:nowrap}
+.tbl td{padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.tbl tbody tr.click{cursor:pointer}
+.tbl tbody tr.click:hover td{background:rgba(155,108,255,.06)}
+.tbl tbody tr.sel td{background:rgba(155,108,255,.12)}
+.tbl tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.tbl .kind{display:inline-flex;align-items:center;gap:8px}
+.tbl .muted{color:var(--dim)}
+#atk-rows td:first-child{white-space:normal;min-width:120px}
+.scrolltbl{max-height:300px;overflow:auto}
+details.sites{margin-top:14px}
+details.sites summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:13.5px;padding:6px 0}
+details.sites summary:hover{color:var(--text)}
+
+/* badges */
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line2);color:var(--muted);background:var(--panel2);white-space:nowrap}
+.badge.ok{color:var(--ok-t);border-color:rgba(61,220,151,.4);background:rgba(61,220,151,.12)}
+.badge.warn{color:var(--warn-t);border-color:rgba(245,184,74,.4);background:rgba(245,184,74,.12)}
+.badge.none{color:#b4aecb;border-color:#3d3655;background:#1d1829}
+.badge.err{color:var(--bad-t);border-color:rgba(255,107,129,.4);background:rgba(255,107,129,.1)}
+.badge.run{color:var(--accent2);border-color:rgba(155,108,255,.4);background:rgba(155,108,255,.1)}
+.spin{display:inline-block;width:11px;height:11px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+.yes{color:var(--accent2);font-weight:600}.no{color:var(--dim)}
+
+/* attack lab */
+.atk-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.atk-btns .btn{justify-content:center}
+.atk-btns .btn.primary{grid-column:1/-1}
+.summary{display:flex;align-items:center;gap:16px;padding:16px 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);margin-bottom:14px}
+.summary .score{font:800 34px/1 var(--sans);letter-spacing:-.03em;font-variant-numeric:tabular-nums;min-width:74px}
+.summary .score small{font-size:18px;color:var(--dim);font-weight:700}
+.summary .txt{font-size:15px;color:var(--text);font-weight:600}
+.summary .txt small{display:block;color:var(--muted);font-weight:500;font-size:12.5px;margin-top:2px}
+.summary.good{border-color:rgba(61,220,151,.4);background:linear-gradient(90deg,rgba(61,220,151,.12),var(--panel2) 70%)}
+.summary.good .score{color:var(--ok-t)}
+.summary.mid{border-color:rgba(245,184,74,.4)}
+.summary.mid .score{color:var(--warn-t)}
+.ctrlnote{font-size:12.5px;color:var(--dim);margin-top:10px}
+.viewer{margin-top:18px}
+.viewer .meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.viewer .meta b{color:var(--text);font-family:var(--mono);font-weight:600}
+
+/* verify */
+.result{min-height:100%;display:flex;flex-direction:column}
+.verdict{border-radius:14px;padding:22px;border:1px solid var(--line2);background:var(--panel2);flex:1}
+.verdict.ok{border-color:rgba(61,220,151,.45);background:linear-gradient(160deg,rgba(61,220,151,.14),var(--panel2) 55%)}
+.verdict.warn{border-color:rgba(245,184,74,.45);background:linear-gradient(160deg,rgba(245,184,74,.12),var(--panel2) 55%)}
+.verdict.none{border-color:var(--line2)}
+.verdict .vh{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.verdict h3{margin:0;font-size:26px;letter-spacing:-.02em;font-weight:800}
+.verdict.ok h3{color:var(--ok-t)} .verdict.warn h3{color:var(--warn-t)}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0 18px}
+.metric{background:rgba(9,8,13,.45);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.metric b{display:block;font:800 26px/1.15 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.metric span{font-size:12px;color:var(--muted)}
+@media (max-width:520px){.metrics{grid-template-columns:minmax(0,1fr)}}
+.barlbl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px;gap:10px}
+.barlbl b{color:var(--text);font-family:var(--mono);font-weight:600}
+.bar{position:relative;height:22px;border-radius:7px;background:#1e1930;display:flex;overflow:hidden;gap:2px;padding:0}
+.bar .sg{flex:1;min-width:1px;background:#3a3352}
+.bar .sg.m{background:linear-gradient(180deg,#b590ff,#8752f0)}
+.bar.ok .sg.m{background:linear-gradient(180deg,#6ef0b4,#2fbf80)}
+.bar .fill{background:linear-gradient(90deg,#8752f0,#b590ff);height:100%}
+.bar.ok .fill{background:linear-gradient(90deg,#2fbf80,#6ef0b4)}
+.bar .rest{flex:1;background:#3a3352}
+.bar .chance{position:absolute;left:50%;top:-3px;bottom:-3px;width:0;border-left:2px dashed rgba(255,255,255,.75)}
+.bar.thin{height:12px}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.control{margin-top:20px;padding-top:16px;border-top:1px dashed var(--line2)}
+.control .barlbl{color:var(--dim)}
+.explain{margin:16px 0 0;font-size:13.5px;color:var(--muted)}
+.explain strong{color:var(--text)}
+
+/* how it works */
+.how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media (max-width:980px){.how{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.how{grid-template-columns:minmax(0,1fr)}}
+.how .card{padding:18px}
+.how .n{font:700 12px var(--mono);color:var(--accent2);letter-spacing:.1em}
+.how h3{margin:8px 0 6px;font-size:16px}
+.how p{margin:0;color:var(--muted);font-size:13.5px}
+.how code{font-size:12px;background:var(--panel3);padding:1px 5px;border-radius:5px;color:#e4d6ff}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.kinds span{font:500 12px var(--mono);color:var(--muted);background:var(--panel);border:1px solid var(--line);padding:4px 8px;border-radius:7px}
+
+footer{margin-top:56px;border-top:1px solid var(--line);padding:26px 0 40px;color:var(--dim);font-size:13px}
+footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+
+/* toast */
+#toasts{position:fixed;right:18px;bottom:18px;z-index:100;display:flex;flex-direction:column;gap:10px;max-width:min(420px,calc(100vw - 36px))}
+.toast{background:#1c1729;border:1px solid var(--line2);color:var(--text);padding:12px 14px;border-radius:11px;font-size:13.5px;box-shadow:0 12px 40px -10px rgba(0,0,0,.7);cursor:pointer;animation:tin .2s ease;border-left:4px solid var(--accent)}
+.toast.t-err{border-left-color:var(--bad)}
+.toast.t-ok{border-left-color:var(--ok)}
+.toast.out{opacity:0;transform:translateY(6px);transition:all .25s}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Nightshade-Py home">
+      <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <radialGradient id="berry" cx="38%" cy="35%" r="70%">
+            <stop offset="0" stop-color="#d5bdff"/><stop offset=".45" stop-color="#8b55f5"/><stop offset="1" stop-color="#2b1160"/>
+          </radialGradient>
+        </defs>
+        <circle cx="32" cy="36" r="22" fill="url(#berry)"/>
+        <path d="M32 6l4 9 9-3-5 8 8 4-9 2 1 9-8-6-8 6 1-9-9-2 8-4-5-8 9 3z" fill="#5b2fb8" stroke="#c6a8ff" stroke-width="1.5" stroke-linejoin="round" transform="translate(0,-2) scale(1)"/>
+        <path d="M26 40l5 5 9-11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".92"/>
+      </svg>
+      <div><b>Nightshade-Py</b> <span>· Prove it's your code.</span></div>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#protect">Protect</a><a href="#attack">Attack lab</a><a href="#verify">Verify</a><a href="#how">How it works</a>
+    </nav>
+    <div class="right">
+      <span class="pill" id="health" role="status" title="Server status"><span class="dot"></span><span class="txt">Checking server…</span></span>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap">
+    <div class="hero">
+      <span class="eyebrow">Code provenance · Forensics</span>
+      <h1>Prove it's <em>your code.</em></h1>
+      <p class="lead">Nightshade-Py hides a <strong>secret, keyed fingerprint</strong> inside Python source. The marked code <strong>runs exactly like the original</strong>. When your code turns up in a copied repo or comes back out of an AI model, your key gives you a <strong>p-value that proves where it came from</strong>.</p>
+      <div class="facts">
+        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Behaviour preserved, checked on the AST</div>
+        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>Survives black/ruff, renaming, comment stripping</div>
+        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg>HMAC-SHA256 keyed bits</div>
+        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 3v18h18M7 15l4-4 3 3 6-7"/></svg>Binomial p-value evidence</div>
+      </div>
+      <div class="cta">
+        <button class="btn primary big" id="demo-btn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>Run the full demo
+        </button>
+        <small>Embeds a fingerprint, then throws every attack at it, including a Gemini rewrite.</small>
+      </div>
+    </div>
+
+    <!-- 1 PROTECT -->
+    <section class="step" id="protect" aria-labelledby="protect-h">
+      <div class="sec-head">
+        <div class="grow">
+          <div class="num">Step 1</div>
+          <h2 id="protect-h">1 · Protect</h2>
+          <p>Paste Python code and choose a secret key. Nightshade-Py finds every place where two spellings mean exactly the same program, and uses your key to pick one spelling at each.</p>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h"><h3>Original source</h3><span class="sub" id="src-meta"></span></div>
+          <label class="sr-only" for="src">Original Python source</label>
+          <textarea id="src" class="code" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+          <div class="keyrow">
+            <div class="field">
+              <label class="lbl" for="key">Secret key</label>
+              <div class="keywrap">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg>
+                <input id="key" class="key" type="text" value="uet-2026-demo-key" spellcheck="false" autocomplete="off">
+              </div>
+            </div>
+            <button class="btn primary" id="embed-btn" type="button">Embed fingerprint</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h">
+            <h3>Marked source</h3>
+            <span class="sub" id="marked-meta"></span>
+            <span class="sp"></span>
+            <div class="seg" role="group" aria-label="View mode">
+              <button type="button" id="view-diff" aria-pressed="true">Diff</button>
+              <button type="button" id="view-marked" aria-pressed="false">Marked only</button>
+            </div>
+            <button class="btn sm" id="copy-marked" type="button" disabled>Copy marked code</button>
+          </div>
+          <div id="marked-view" class="codeview" tabindex="0" aria-label="Marked source code">
+            <div class="empty">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+              <div>Press <b>Embed fingerprint</b> to see every rewrite highlighted.<br>Lines carrying a bit are tagged with their site kind.</div>
+            </div>
+          </div>
+          <div class="note" id="marked-note"></div>
+        </div>
+      </div>
+
+      <div class="tiles" id="tiles" aria-live="polite">
+        <div class="tile"><div class="k">Sites found</div><div class="v" id="t-sites">–</div><div class="d">places with two equivalent spellings</div></div>
+        <div class="tile"><div class="k">Bits set</div><div class="v" id="t-bits">–</div><div class="d">keyed by HMAC-SHA256</div></div>
+        <div class="tile"><div class="k">Rewrites applied</div><div class="v" id="t-flipped">–</div><div class="d">sites whose spelling changed</div></div>
+        <div class="tile" id="t-eq-tile"><div class="k">Behaviour preserved</div><div class="v" id="t-eq">–</div><div class="d">AST equivalence check</div></div>
+      </div>
+
+      <details class="sites" id="embed-sites-box">
+        <summary>Fingerprint sites <span id="embed-sites-count"></span></summary>
+        <div class="tblwrap scrolltbl" style="margin-top:8px">
+          <table class="tbl" aria-label="Fingerprint sites">
+            <thead><tr><th>Line</th><th>Kind</th><th>Key bit</th><th>Before → after</th><th>Rewritten</th></tr></thead>
+            <tbody id="embed-sites"><tr><td colspan="5" class="muted">Embed a fingerprint to list its sites.</td></tr></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <!-- 2 ATTACK -->
+    <section class="step" id="attack" aria-labelledby="attack-h">
+      <div class="sec-head">
+        <div class="grow">
+          <div class="num">Step 2</div>
+          <h2 id="attack-h">2 · Attack lab</h2>
+          <p>Try to wash the fingerprint out. Each attack transforms the marked code, then the detector looks for your key's bits in what is left. Gemini plays the attacker, rewriting the code the way an AI model or a plagiarist would.</p>
+        </div>
+      </div>
+      <div class="grid-attack">
+        <div class="card">
+          <div class="card-h"><h3>Code under attack</h3><span class="sub">editable, uses the key from step 1</span></div>
+          <label class="sr-only" for="atk-src">Code to attack</label>
+          <textarea id="atk-src" class="code" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Embed a fingerprint in step 1, or paste marked code here."></textarea>
+          <div class="atk-btns">
+            <button class="btn primary" type="button" id="run-all">Run all attacks</button>
+            <button class="btn" type="button" data-attack="reformat">Reformat (ast)</button>
+            <button class="btn" type="button" data-attack="rename">Rename identifiers</button>
+            <button class="btn" type="button" data-attack="strip">Strip comments &amp; docstrings</button>
+            <button class="btn" type="button" data-attack="gemini">Gemini rewrite <span class="tag" id="gemini-tag" hidden>not configured</span></button>
+          </div>
+        </div>
+        <div class="card">
+          <div id="atk-summary" class="summary" aria-live="polite">
+            <div class="score">0<small>/4</small></div>
+            <div class="txt">No attacks run yet<small>Embed a fingerprint, then press <b>Run all attacks</b>.</small></div>
+          </div>
+          <div class="tblwrap">
+            <table class="tbl" aria-label="Attack results">
+              <thead><tr><th>Attack</th><th title="Sites found">n</th><th title="Sites matching your key">k</th><th>k/n</th><th>p-value</th><th>Verdict</th><th title="Control: the same detector run with 1,000 wrong keys; median shown">Wrong keys</th></tr></thead>
+              <tbody id="atk-rows"></tbody>
+            </table>
+          </div>
+          <div class="ctrlnote">A fingerprint "survives" when p &lt; 0.001. <b>Wrong keys</b> is the control: the same detector is run with 1,000 different keys. Their median should sit near 50%, which is what chance looks like, and only about 5% of them should reach p &lt; 0.05.</div>
+          <div class="viewer" id="atk-viewer" hidden>
+            <div class="card-h">
+              <h3 id="viewer-title">Attacked code</h3>
+              <span class="sp"></span>
+              <div class="seg" role="group" aria-label="Attacked code view">
+                <button type="button" id="av-diff" aria-pressed="true">Diff vs input</button>
+                <button type="button" id="av-code" aria-pressed="false">Attacked only</button>
+              </div>
+              <button class="btn sm" id="av-copy" type="button">Copy</button>
+              <button class="btn sm" id="av-verify" type="button">Send to Verify</button>
+            </div>
+            <div class="meta" id="viewer-meta"></div>
+            <div id="viewer-code" class="codeview short" tabindex="0" aria-label="Attacked code"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 VERIFY -->
+    <section class="step" id="verify" aria-labelledby="verify-h">
+      <div class="sec-head">
+        <div class="grow">
+          <div class="num">Step 3</div>
+          <h2 id="verify-h">3 · Verify</h2>
+          <p>Found suspicious code? Paste it with your key. The detector reads every site, compares each spelling with the bit your key predicts, and reports how unlikely that agreement would be by chance.</p>
+        </div>
+      </div>
+      <div class="grid-verify">
+        <div class="card">
+          <div class="card-h"><h3>Suspicious code</h3></div>
+          <label class="sr-only" for="ver-src">Code to verify</label>
+          <textarea id="ver-src" class="code" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Paste any Python code here."></textarea>
+          <div class="keyrow">
+            <div class="field">
+              <label class="lbl" for="ver-key">Secret key</label>
+              <div class="keywrap">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg>
+                <input id="ver-key" class="key" type="text" value="uet-2026-demo-key" spellcheck="false" autocomplete="off">
+              </div>
+            </div>
+            <button class="btn primary" id="detect-btn" type="button">Detect</button>
+          </div>
+        </div>
+        <div class="card result" id="ver-result" aria-live="polite">
+          <div class="verdict none">
+            <div class="empty" style="min-height:440px">
+              <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg>
+              <div>Paste code and press <b>Detect</b>.<br>After step 1, the marked code is already here.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW -->
+    <section class="step" id="how" aria-labelledby="how-h">
+      <div class="sec-head"><div class="grow"><div class="num">Under the hood</div><h2 id="how-h">How it works</h2></div></div>
+      <div class="how">
+        <div class="card"><div class="n">01 · FIND</div><h3>Find equivalent spellings</h3><p>Python often offers two ways to write the same program: <code>[]</code> or <code>list()</code>, <code>return</code> or <code>return None</code>, <code>pass</code> or <code>...</code>. Each such place is a <em>site</em>.</p></div>
+        <div class="card"><div class="n">02 · KEY</div><h3>Your key picks the bits</h3><p>HMAC-SHA256 of your secret key and each site's shape decides one bit per site. Without the key, the choices look like ordinary style noise.</p></div>
+        <div class="card"><div class="n">03 · REWRITE</div><h3>Rewrite, provably equal</h3><p>Each site is rewritten to carry its bit. The marked AST is checked against the original's canonical form, so behaviour cannot change.</p></div>
+        <div class="card"><div class="n">04 · PROVE</div><h3>Detect with statistics</h3><p>Unrelated code matches about half the bits. The detector counts matches <em>k</em> of <em>n</em> and computes a binomial p-value: 30 of 30 is about 1 in a billion.</p></div>
+      </div>
+      <div class="kinds" aria-label="Site kinds">
+        <span>if/else branch order</span><span>ternary branch order</span><span>else after early exit</span><span>list vs tuple literal</span><span>pass vs ...</span><span>return vs return None</span><span>[] / {} vs list() / dict()</span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Built at UET Taxila Hack Day 2026</span>
+    <span>Nightshade-Py · keyed provenance fingerprints for Python</span>
+  </div>
+</footer>
+
+<div id="toasts" aria-live="assertive"></div>
+
+<script type="text/plain" id="fallback-sample">"""Order book utilities for a small online shop."""
+
+TAX_RATE = 0.17
+
+
+def parse_orders(lines):
+    orders = []
+    for line in lines:
+        if not line.strip():
+            continue
+        parts = line.split(",")
+        orders.append({"id": parts[0], "qty": int(parts[1]), "price": float(parts[2])})
+    return orders
+
+
+def order_total(order, member=False):
+    subtotal = order["qty"] * order["price"]
+    discount = 0.1 if member else 0.0
+    if subtotal > 1000:
+        discount += 0.05
+    else:
+        pass
+    return round(subtotal * (1 - discount) * (1 + TAX_RATE), 2)
+
+
+def classify(total):
+    if total < 100:
+        return "small"
+    if total < 1000:
+        return "medium"
+    else:
+        return "large"
+
+
+def summarize(orders, member=False):
+    buckets = {}
+    for size in ["small", "medium", "large"]:
+        buckets[size] = []
+    for order in orders:
+        total = order_total(order, member)
+        buckets[classify(total)].append(total)
+    report = dict()
+    for size, totals in buckets.items():
+        report[size] = sum(totals) if totals else 0.0
+    return report
+
+
+def validate(order):
+    if order["qty"] <= 0:
+        return False
+    else:
+        return order["price"] >= 0
+
+
+def log_rejected(orders, sink=None):
+    if sink is None:
+        return
+    for order in orders:
+        if not validate(order):
+            sink.append(order["id"])
+        else:
+            pass
+    return None
+
+
+class Inventory:
+    def __init__(self):
+        self.stock = {}
+        self.history = list()
+
+    def add(self, sku, qty):
+        self.stock[sku] = self.stock.get(sku, 0) + qty
+        self.history.append(("add", sku, qty))
+
+    def remove(self, sku, qty):
+        if self.stock.get(sku, 0) < qty:
+            raise ValueError("not enough stock for " + sku)
+        else:
+            self.stock[sku] -= qty
+        self.history.append(("remove", sku, qty))
+
+    def status(self, sku):
+        level = self.stock.get(sku, 0)
+        return "out" if level == 0 else "low" if level < 5 else "ok"
+
+    def label(self, sku):
+        return sku.upper() if not sku.isupper() else sku
+
+    def reset(self):
+        self.stock = {}
+        self.history = []
+        return
+
+    def audit(self):
+        ...
+
+
+if __name__ == "__main__":
+    shop = Inventory()
+    for sku in ("pen", "book", "lamp"):
+        shop.add(sku, 10)
+    shop.remove("pen", 3)
+    print(summarize(parse_orders(["a1,2,50.0", "a2,30,40.0", "a3,1,1500"])))
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var ATTACKS = [
+    { id: 'reformat', label: 'Reformat (ast)', desc: 'Re-rendered through ast, as black/ruff would' },
+    { id: 'rename', label: 'Rename identifiers', desc: 'Every local name replaced' },
+    { id: 'strip', label: 'Strip comments & docstrings', desc: 'All comments and docstrings removed' },
+    { id: 'gemini', label: 'Gemini rewrite', desc: 'An LLM asked to rewrite the code' }
+  ];
+  var LABEL = {};
+  ATTACKS.forEach(function (a) { LABEL[a.id] = a.label; });
+
+  var state = {
+    health: null,
+    embed: null,
+    original: '',
+    results: {},
+    pending: {},
+    selected: null,
+    protectView: 'diff',
+    viewerMode: 'diff',
+    srcTouched: false,
+    verKeyTouched: false
+  };
+
+  /* ---------- helpers ---------- */
+  var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ESC[c]; }); }
+
+  function api(path, body, timeoutMs) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs || 20000) : null;
+    var opts = { headers: { Accept: 'application/json' } };
+    if (ctrl) opts.signal = ctrl.signal;
+    if (body !== undefined) {
+      opts.method = 'POST';
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    var res;
+    return fetch(path, opts).then(function (r) {
+      res = r;
+      return r.text();
+    }, function (e) {
+      throw new Error(e && e.name === 'AbortError' ? 'The request to ' + path + ' timed out.' : 'Cannot reach the server (' + path + ').');
+    }).then(function (text) {
+      if (timer) clearTimeout(timer);
+      var data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
+      if (!res.ok) {
+        var msg = data && typeof data.error === 'string' ? data.error : (path + ' failed with HTTP ' + res.status + '.');
+        throw new Error(msg);
+      }
+      if (!data || typeof data !== 'object') throw new Error(path + ' returned a response that is not JSON.');
+      if (typeof data.error === 'string' && data.error) throw new Error(data.error);
+      return data;
+    }, function (e) {
+      if (timer) clearTimeout(timer);
+      throw e instanceof Error ? e : new Error(String(e));
+    });
+  }
+
+  function num(x) { var n = Number(x); return isFinite(n) ? n : NaN; }
+
+  function fmtP(p) {
+    p = num(p);
+    if (isNaN(p) || p < 0) return '\u2014';
+    if (p === 0) return '< 1e-300';
+    if (p >= 0.01) return p.toFixed(2);
+    return p.toExponential(1).replace('e+', 'e');
+  }
+  function pClass(p) {
+    p = num(p);
+    if (isNaN(p)) return 'none';
+    if (p < 1e-3) return 'ok';
+    if (p < 0.05) return 'warn';
+    return 'none';
+  }
+  function pct(k, n) {
+    k = num(k); n = num(n);
+    if (!(n > 0) || isNaN(k)) return '\u2014';
+    return Math.round(100 * k / n) + '%';
+  }
+  function kn(k, n) {
+    k = num(k); n = num(n);
+    return (isNaN(k) ? '\u2014' : k) + '/' + (isNaN(n) ? '\u2014' : n);
+  }
+  function odds(p) {
+    p = num(p);
+    if (!(p > 0)) return 'less than 1 in 10^300';
+    var n = 1 / p;
+    if (n < 1e6) return '1 in ' + Math.round(n).toLocaleString('en-US');
+    if (n < 1e9) return '1 in ' + (n / 1e6).toFixed(1) + ' million';
+    if (n < 1e12) return '1 in ' + (n / 1e9).toFixed(1) + ' billion';
+    if (n < 1e15) return '1 in ' + (n / 1e12).toFixed(1) + ' trillion';
+    return 'less than 1 in 10^' + Math.floor(Math.log10(n));
+  }
+
+  function toast(msg, kind) {
+    kind = kind || 'info';
+    var el = document.createElement('div');
+    el.className = 'toast t-' + kind;
+    el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+    el.textContent = msg;
+    var kill = function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 260); };
+    el.addEventListener('click', kill);
+    $('#toasts').appendChild(el);
+    setTimeout(kill, kind === 'err' ? 7000 : 3800);
+  }
+
+  function setBusy(btn, on) {
+    if (!btn) return;
+    btn.disabled = !!on;
+    btn.classList.toggle('busy', !!on);
+    btn.setAttribute('aria-busy', on ? 'true' : 'false');
+  }
+
+  function copyText(text) {
+    var fallback = function () {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.left = '-9999px';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (_) { return false; }
+    };
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallback(); });
+      }
+    } catch (_) {}
+    return Promise.resolve(fallback());
+  }
+  function copyWithToast(text, what) {
+    copyText(text).then(function (ok) {
+      toast(ok ? what + ' copied to clipboard.' : 'Copy failed. Select the text and copy it manually.', ok ? 'ok' : 'err');
+    });
+  }
+
+  /* ---------- syntax highlight ---------- */
+  var KW = {}, BI = {};
+  'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case'.split(' ').forEach(function (w) { KW[w] = 1; });
+  'print len range list dict set tuple int float str bool sum min max sorted enumerate zip map filter isinstance open super self abs round any all repr type object Exception ValueError TypeError KeyError IndexError RuntimeError'.split(' ').forEach(function (w) { BI[w] = 1; });
+  var TOK = /(#.*$)|("""|'''|[rRbBfFuU]{0,2}"(?:\\.|[^"\\])*"?|[rRbBfFuU]{0,2}'(?:\\.|[^'\\])*'?)|([A-Za-z_]\w*)|(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+  function hl(s) {
+    var out = '', last = 0, m;
+    TOK.lastIndex = 0;
+    while ((m = TOK.exec(s)) !== null) {
+      out += esc(s.slice(last, m.index));
+      if (m[1]) out += '<span class="t-com">' + esc(m[1]) + '</span>';
+      else if (m[2]) out += '<span class="t-str">' + esc(m[2]) + '</span>';
+      else if (m[3]) {
+        var w = m[3];
+        out += KW[w] ? '<span class="t-kw">' + w + '</span>' : BI[w] ? '<span class="t-bi">' + w + '</span>' : esc(w);
+      } else out += '<span class="t-num">' + esc(m[4]) + '</span>';
+      last = TOK.lastIndex;
+    }
+    return out + esc(s.slice(last));
+  }
+  function hlMark(s, a, b) {
+    if (!(b > a)) return hl(s);
+    return hl(s.slice(0, a)) + '<mark>' + esc(s.slice(a, b)) + '</mark>' + hl(s.slice(b));
+  }
+
+  /* ---------- line diff (LCS) ---------- */
+  function diffLines(A, B) {
+    var n = A.length, m = B.length, pre = 0, suf = 0, i, j;
+    while (pre < n && pre < m && A[pre] === B[pre]) pre++;
+    while (suf < n - pre && suf < m - pre && A[n - 1 - suf] === B[m - 1 - suf]) suf++;
+    var N = n - pre - suf, M = m - pre - suf;
+    if (N * M > 4e6) return null;
+    var dp = [];
+    for (i = 0; i <= N; i++) dp.push(new Uint32Array(M + 1));
+    for (i = N - 1; i >= 0; i--) {
+      var ai = A[pre + i], row = dp[i], nxt = dp[i + 1];
+      for (j = M - 1; j >= 0; j--) row[j] = ai === B[pre + j] ? nxt[j + 1] + 1 : Math.max(nxt[j], row[j + 1]);
+    }
+    var ops = [];
+    for (i = 0; i < pre; i++) ops.push({ t: 'eq', a: i, b: i });
+    i = 0; j = 0;
+    while (i < N || j < M) {
+      if (i < N && j < M && A[pre + i] === B[pre + j]) { ops.push({ t: 'eq', a: pre + i, b: pre + j }); i++; j++; }
+      else if (i < N && (j >= M || dp[i + 1][j] >= dp[i][j + 1])) { ops.push({ t: 'del', a: pre + i }); i++; }
+      else { ops.push({ t: 'add', b: pre + j }); j++; }
+    }
+    for (i = 0; i < suf; i++) ops.push({ t: 'eq', a: n - suf + i, b: m - suf + i });
+    return ops;
+  }
+
+  function splitLines(s) { return String(s || '').replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n'); }
+
+  function chipsHtml(list) {
+    if (!list || !list.length) return '';
+    return '<span class="chips">' + list.map(function (c) {
+      return '<span class="chip ' + c.cls + '" title="' + esc(c.title) + '">' + esc(c.text) + '</span>';
+    }).join('') + '</span>';
+  }
+
+  function lineRow(cls, oldNo, newNo, sign, codeHtml, chips, idPrefix) {
+    var id = idPrefix && newNo ? ' id="' + idPrefix + newNo + '"' : '';
+    return '<div class="ln ' + cls + '"' + id + '><span class="g">' + (oldNo || '') + '</span><span class="g">' + (newNo || '') +
+      '</span><span class="s">' + sign + '</span><span class="c">' + (codeHtml || ' ') + '</span>' + chipsHtml(chips) + '</div>';
+  }
+
+  /* returns {html, changed, total} ; chipMap: line number (1-based, new side) -> chips[] */
+  function renderDiff(oldText, newText, chipMap, idPrefix) {
+    var A = splitLines(oldText), B = splitLines(newText);
+    var ops = diffLines(A, B);
+    if (!ops) return null;
+    var html = [], changed = 0, k = 0;
+    while (k < ops.length) {
+      var op = ops[k];
+      if (op.t === 'eq') {
+        html.push(lineRow('', op.a + 1, op.b + 1, '', hl(B[op.b]), chipMap[op.b + 1], idPrefix));
+        k++; continue;
+      }
+      var dels = [], adds = [];
+      while (k < ops.length && ops[k].t === 'del') { dels.push(ops[k].a); k++; }
+      while (k < ops.length && ops[k].t === 'add') { adds.push(ops[k].b); k++; }
+      changed += Math.max(dels.length, adds.length);
+      var paired = dels.length === adds.length;
+      var marks = [];
+      if (paired) {
+        for (var q = 0; q < dels.length; q++) {
+          var x = A[dels[q]], y = B[adds[q]], p = 0, s = 0;
+          while (p < x.length && p < y.length && x[p] === y[p]) p++;
+          while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+          marks.push([p, x.length - s, y.length - s]);
+        }
+      }
+      dels.forEach(function (ai, idx) {
+        var code = paired ? hlMark(A[ai], marks[idx][0], marks[idx][1]) : hl(A[ai]);
+        html.push(lineRow('del', ai + 1, '', '\u2212', code, null));
+      });
+      adds.forEach(function (bi, idx) {
+        var code = paired ? hlMark(B[bi], marks[idx][0], marks[idx][2]) : hl(B[bi]);
+        html.push(lineRow('add', '', bi + 1, '+', code, chipMap[bi + 1], idPrefix));
+      });
+    }
+    return { html: html.join(''), changed: changed, total: Math.max(A.length, B.length) };
+  }
+
+  function renderPlain(text, chipMap, idPrefix) {
+    return splitLines(text).map(function (l, i) {
+      return lineRow(chipMap[i + 1] && chipMap[i + 1].length ? 'site' : '', '', i + 1, '', hl(l), chipMap[i + 1], idPrefix);
+    }).join('');
+  }
+
+  function groupBy(sites, fn) {
+    var m = {};
+    (Array.isArray(sites) ? sites : []).forEach(function (s) {
+      var ln = parseInt(s && s.line, 10);
+      if (!(ln > 0)) return;
+      (m[ln] = m[ln] || []).push(fn(s));
+    });
+    return m;
+  }
+
+  function setPressed(a, b, aOn) { a.setAttribute('aria-pressed', aOn ? 'true' : 'false'); b.setAttribute('aria-pressed', aOn ? 'false' : 'true'); }
+
+  /* ---------- health + sample ---------- */
+  function loadHealth() {
+    var pill = $('#health'), txt = $('.txt', pill);
+    api('/api/health', undefined, 8000).then(function (h) {
+      state.health = h;
+      if (h.gemini) {
+        pill.className = 'pill ok';
+        txt.textContent = 'Gemini online' + (h.model ? ' \u00b7 ' + h.model : '');
+        pill.title = 'Server is up and the Gemini attacker is configured.';
+      } else {
+        pill.className = 'pill warn';
+        txt.textContent = 'Gemini not configured';
+        pill.title = 'Server is up. The Gemini attack needs a Gemini API key on the server.';
+        $('#gemini-tag').hidden = false;
+      }
+    }, function () {
+      pill.className = 'pill bad';
+      txt.textContent = 'Backend offline';
+      pill.title = 'Could not reach /api/health.';
+    });
+  }
+
+  function fallbackSample() {
+    var el = $('#fallback-sample');
+    return el ? el.textContent.replace(/^\s*\n/, '') : '';
+  }
+
+  function loadSample() {
+    var src = $('#src');
+    if (!src.value.trim()) { src.value = fallbackSample(); updateSrcMeta(); }
+    api('/api/sample', undefined, 8000).then(function (r) {
+      if (r && typeof r.code === 'string' && r.code.trim() && !state.srcTouched) { src.value = r.code; updateSrcMeta(); }
+    }, function () { /* keep the built-in sample */ });
+  }
+
+  function updateSrcMeta() {
+    var v = $('#src').value;
+    $('#src-meta').textContent = v ? splitLines(v).length + ' lines' : '';
+  }
+
+  /* ---------- 1. protect ---------- */
+  function doEmbed() {
+    var code = $('#src').value, key = $('#key').value;
+    if (!code.trim()) { toast('Paste some Python code first.', 'err'); return Promise.resolve(false); }
+    if (!key) { toast('Enter a secret key first.', 'err'); return Promise.resolve(false); }
+    var btn = $('#embed-btn');
+    setBusy(btn, true);
+    return api('/api/embed', { code: code, key: key }, 45000).then(function (r) {
+      if (typeof r.marked !== 'string') throw new Error('The server did not return marked code.');
+      state.embed = r;
+      state.original = code;
+      state.protectView = 'auto';
+      renderEmbed();
+      $('#atk-src').value = r.marked;
+      $('#ver-src').value = r.marked;
+      if (!state.verKeyTouched) $('#ver-key').value = key;
+      resetAttacks();
+      toast('Fingerprint embedded: ' + (r.n_set != null ? r.n_set : '?') + ' bits across ' + (r.n_sites != null ? r.n_sites : '?') + ' sites.', 'ok');
+      return true;
+    }).catch(function (e) {
+      toast('Embed failed: ' + e.message, 'err');
+      return false;
+    }).then(function (ok) { setBusy(btn, false); return ok; });
+  }
+
+  function embedChipMap() {
+    var e = state.embed;
+    return groupBy(e && e.sites, function (s) {
+      var name = s.kind_name || s.kind || 'site';
+      return {
+        cls: s.flipped ? 'on' : '',
+        text: s.kind || 'S',
+        title: name + ' \u00b7 key bit ' + s.target + (s.flipped ? ' \u00b7 rewritten' : ' \u00b7 already matched the key')
+      };
+    });
+  }
+
+  function renderMarkedView() {
+    var e = state.embed, box = $('#marked-view'), note = $('#marked-note');
+    if (!e) return;
+    var chips = embedChipMap();
+    var mode = state.protectView;
+    var d = null;
+    if (mode !== 'marked') d = renderDiff(state.original, e.marked, chips, 'pl-');
+    if (mode === 'auto') {
+      mode = d && d.total && d.changed / d.total <= 0.6 ? 'diff' : 'marked';
+      state.protectView = mode;
+    }
+    setPressed($('#view-diff'), $('#view-marked'), mode === 'diff');
+    if (mode === 'diff' && d) {
+      box.innerHTML = d.html;
+      note.textContent = d.changed + ' changed line' + (d.changed === 1 ? '' : 's') + '. Violet tags mark sites that were rewritten; grey tags mark sites that already matched the key.';
+    } else {
+      box.innerHTML = renderPlain(e.marked, chips, 'pl-');
+      note.textContent = mode === 'diff' ? 'The file is too large for a line diff, so the marked code is shown with site tags.' : 'Marked code with a tag on every line that carries a bit. Hover a tag for its site kind.';
+    }
+  }
+
+  function renderEmbed() {
+    var e = state.embed;
+    $('#copy-marked').disabled = false;
+    $('#marked-meta').textContent = splitLines(e.marked).length + ' lines';
+    $('#t-sites').textContent = e.n_sites != null ? e.n_sites : '\u2014';
+    $('#t-bits').textContent = e.n_set != null ? e.n_set : '\u2014';
+    $('#t-flipped').textContent = e.n_flipped != null ? e.n_flipped : '\u2014';
+    var tile = $('#t-eq-tile');
+    if (e.equivalent === true) { tile.className = 'tile good'; $('#t-eq').textContent = 'Verified \u2713'; }
+    else if (e.equivalent === false) { tile.className = 'tile badt'; $('#t-eq').textContent = 'Not verified'; }
+    else { tile.className = 'tile'; $('#t-eq').textContent = '\u2014'; }
+    renderMarkedView();
+    $('#embed-sites-box').open = true;
+
+    var sites = Array.isArray(e.sites) ? e.sites.slice() : [];
+    sites.sort(function (a, b) { return (a.line || 0) - (b.line || 0); });
+    $('#embed-sites-count').textContent = '(' + sites.length + ')';
+    var tb = $('#embed-sites');
+    if (!sites.length) { tb.innerHTML = '<tr><td colspan="5" class="muted">No sites found in this code. Try a longer file with functions, branches and returns.</td></tr>'; return; }
+    tb.innerHTML = sites.map(function (s) {
+      return '<tr class="click" tabindex="0" data-line="' + esc(s.line) + '"><td class="num">' + esc(s.line) + '</td>' +
+        '<td><span class="kind"><span class="chip ' + (s.flipped ? 'on' : '') + '">' + esc(s.kind) + '</span>' + esc(s.kind_name || '') + '</span></td>' +
+        '<td class="num">' + esc(s.target) + '</td>' +
+        '<td class="num">' + esc(s.before) + ' \u2192 ' + esc(s.after) + '</td>' +
+        '<td>' + (s.flipped ? '<span class="yes">yes</span>' : '<span class="no">no</span>') + '</td></tr>';
+    }).join('');
+  }
+
+  function jumpToLine(line) {
+    var el = document.getElementById('pl-' + line);
+    var box = $('#marked-view');
+    if (!el || !box) return;
+    box.scrollTop = el.offsetTop - box.clientHeight / 2;
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---------- 2. attack lab ---------- */
+  function resetAttacks() {
+    state.results = {};
+    state.selected = null;
+    $('#atk-viewer').hidden = true;
+    renderAttackTable();
+  }
+
+  function runAttack(id) {
+    var code = $('#atk-src').value, key = $('#key').value;
+    if (!code.trim()) { toast('There is no code to attack. Embed a fingerprint in step 1 first.', 'err'); return Promise.resolve(); }
+    if (!key) { toast('Enter a secret key in step 1.', 'err'); return Promise.resolve(); }
+    if (state.pending[id]) return Promise.resolve();
+    state.pending[id] = true;
+    state.results[id] = { status: 'pending', input: code };
+    renderAttackTable(); updateAttackButtons();
+    return api('/api/attack', { code: code, key: key, attack: id }, id === 'gemini' ? 120000 : 45000).then(function (r) {
+      if (!r.detect || typeof r.detect !== 'object') throw new Error('The server returned no detection result.');
+      state.results[id] = { status: 'done', input: code, data: r };
+      if (!state.selected || state.selected === id) state.selected = id;
+    }).catch(function (e) {
+      var msg = e.message;
+      if (id === 'gemini' && state.health && state.health.gemini === false) msg = 'Gemini is not configured on the server. ' + msg;
+      state.results[id] = { status: 'error', input: code, error: msg };
+      toast(LABEL[id] + ' failed: ' + msg, 'err');
+    }).then(function () {
+      delete state.pending[id];
+      renderAttackTable(); updateAttackButtons();
+      if (state.selected === id) renderViewer();
+    });
+  }
+
+  function runAll() {
+    if (!$('#atk-src').value.trim()) { toast('There is no code to attack. Embed a fingerprint in step 1 first.', 'err'); return Promise.resolve(); }
+    state.selected = null;
+    $('#atk-viewer').hidden = true;
+    return Promise.all(ATTACKS.map(function (a) { return runAttack(a.id); })).then(function () {
+      var s = survival();
+      if (s.done) toast('Fingerprint survived ' + s.survived + ' of ' + s.done + ' attacks at p < 0.001.', s.survived ? 'ok' : 'info');
+    });
+  }
+
+  function updateAttackButtons() {
+    var any = Object.keys(state.pending).length > 0;
+    $$('[data-attack]').forEach(function (b) { setBusy(b, !!state.pending[b.getAttribute('data-attack')]); });
+    setBusy($('#run-all'), any);
+  }
+
+  function survival() {
+    var attempted = 0, done = 0, survived = 0, running = 0, failed = [];
+    ATTACKS.forEach(function (a) {
+      var r = state.results[a.id];
+      if (!r) return;
+      attempted++;
+      if (r.status === 'pending') { running++; return; }
+      if (r.status === 'error') { failed.push(a.label); return; }
+      done++;
+      if (num(r.data.detect.p) < 1e-3) survived++;
+    });
+    return { attempted: attempted, done: done, survived: survived, running: running, failed: failed };
+  }
+
+  function renderSummary() {
+    var s = survival(), el = $('#atk-summary');
+    var total = s.attempted ? s.done : ATTACKS.length;
+    var failNote = s.failed.length ? ' \u00b7 ' + s.failed.length + ' could not run (' + esc(s.failed.join(', ')) + ')' : '';
+    var head, sub;
+    if (!s.attempted) {
+      el.className = 'summary';
+      head = 'No attacks run yet'; sub = 'Embed a fingerprint, then press <b>Run all attacks</b>.';
+    } else if (s.running) {
+      el.className = 'summary';
+      head = 'Attacking\u2026 ' + (s.done + s.failed.length) + ' of ' + s.attempted + ' finished';
+      sub = 'So far the fingerprint survived ' + s.survived + ' at p &lt; 0.001.' + (state.pending.gemini ? ' Gemini can take up to 20 s.' : '');
+    } else if (!s.done) {
+      el.className = 'summary';
+      head = 'No attack could run';
+      sub = 'The server returned an error for every attack. Check the server, then try again.';
+    } else {
+      el.className = 'summary ' + (s.survived === s.done ? 'good' : s.survived > 0 ? 'mid' : '');
+      head = 'Fingerprint survived ' + s.survived + ' of ' + s.done + ' attack' + (s.done === 1 ? '' : 's') + ' at p &lt; 0.001';
+      sub = (s.survived === s.done ? 'Every transformed copy still proves it came from your code.' : 'Click a row to inspect what each attack did to the code.') + failNote;
+    }
+    el.innerHTML = '<div class="score">' + s.survived + '<small>/' + total + '</small></div><div class="txt">' + head + '<small>' + sub + '</small></div>';
+  }
+
+  function verdictBadge(p, serverVerdict) {
+    var c = pClass(p);
+    var label = c === 'ok' ? 'Survived' : c === 'warn' ? 'Weak signal' : 'Not detected';
+    return '<span class="badge ' + c + '"' + (serverVerdict ? ' title="' + esc(serverVerdict) + '"' : '') + '>' + label + '</span>';
+  }
+
+  function renderAttackTable() {
+    var tb = $('#atk-rows');
+    tb.innerHTML = ATTACKS.map(function (a) {
+      var r = state.results[a.id];
+      var name = '<b>' + esc(a.label) + '</b>';
+      var dash = '<td class="num muted">\u2014</td>';
+      if (!r) return '<tr><td>' + name + '</td>' + dash + dash + dash + dash + '<td><span class="badge none">Not run</span></td>' + dash + '</tr>';
+      if (r.status === 'pending') return '<tr><td>' + name + '</td>' + dash + dash + dash + dash + '<td><span class="badge run"><span class="spin"></span>Running</span></td>' + dash + '</tr>';
+      if (r.status === 'error') return '<tr><td>' + name + '</td>' + dash + dash + dash + dash + '<td><span class="badge err" title="' + esc(r.error) + '">Failed</span></td>' + dash + '</tr>';
+      var d = r.data.detect, c = d.control || {};
+      var sel = state.selected === a.id ? ' sel' : '';
+      return '<tr class="click' + sel + '" tabindex="0" data-row="' + a.id + '" aria-label="Show code after ' + esc(a.label) + '">' +
+        '<td>' + name + '</td><td class="num">' + esc(d.n) + '</td><td class="num">' + esc(d.k) + '</td>' +
+        '<td class="num">' + pct(d.k, d.n) + '</td><td class="num">' + fmtP(d.p) + '</td>' +
+        '<td>' + verdictBadge(d.p, d.verdict) + '</td>' +
+        '<td class="num muted" title="' + esc(ctlTip(c)) + '">' + kn(c.k, c.n) + ' \u00b7 ' + pct(c.k, c.n) + '</td></tr>';
+    }).join('');
+    renderSummary();
+  }
+
+  function renderViewer() {
+    var id = state.selected, r = id && state.results[id], v = $('#atk-viewer');
+    if (!r || r.status !== 'done') { v.hidden = true; return; }
+    v.hidden = false;
+    var d = r.data.detect, c = d.control || {};
+    $('#viewer-title').textContent = 'After: ' + LABEL[id];
+    $('#viewer-meta').innerHTML =
+      '<span>Model <b>' + esc(r.data.model || (id === 'gemini' ? 'gemini' : 'local')) + '</b></span>' +
+      '<span>Matches <b>' + kn(d.k, d.n) + '</b></span>' +
+      '<span>p <b>' + fmtP(d.p) + '</b></span>' +
+      '<span>Wrong keys, median <b>' + kn(c.k, c.n) + ' (' + pct(c.k, c.n) + ')</b></span>';
+    var chips = groupBy(d.sites, function (s) {
+      return { cls: s.match ? 'm' : 'x', text: s.kind || 'S', title: (s.kind_name || s.kind || 'site') + ' \u00b7 ' + (s.match ? 'matches the key' : 'does not match the key') };
+    });
+    setPressed($('#av-diff'), $('#av-code'), state.viewerMode === 'diff');
+    var box = $('#viewer-code'), attacked = typeof r.data.attacked === 'string' ? r.data.attacked : '';
+    var out = state.viewerMode === 'diff' ? renderDiff(r.input, attacked, chips) : null;
+    box.innerHTML = out ? out.html : renderPlain(attacked, chips);
+    box.scrollTop = 0;
+  }
+
+  function selectRow(id) {
+    var r = state.results[id];
+    if (!r || r.status !== 'done') return;
+    state.selected = id;
+    renderAttackTable();
+    renderViewer();
+    $('#atk-viewer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---------- 3. verify ---------- */
+  function doDetect() {
+    var code = $('#ver-src').value, key = $('#ver-key').value;
+    if (!code.trim()) { toast('Paste some code to verify.', 'err'); return; }
+    if (!key) { toast('Enter the secret key to verify with.', 'err'); return; }
+    var btn = $('#detect-btn');
+    setBusy(btn, true);
+    api('/api/detect', { code: code, key: key }, 45000).then(function (r) {
+      renderVerdict(r);
+    }).catch(function (e) {
+      toast('Detect failed: ' + e.message, 'err');
+    }).then(function () { setBusy(btn, false); });
+  }
+
+  function barHtml(k, n, sites, cls) {
+    k = num(k); n = num(n);
+    var inner;
+    if (Array.isArray(sites) && sites.length && sites.length <= 240) {
+      inner = sites.map(function (s) {
+        return '<span class="sg' + (s.match ? ' m' : '') + '" title="Line ' + esc(s.line) + ': ' + esc(s.kind_name || s.kind || 'site') + (s.match ? ' (match)' : ' (no match)') + '"></span>';
+      }).join('');
+      return '<div class="bar ' + cls + '" role="img" aria-label="' + k + ' of ' + n + ' sites match">' + inner + '<span class="chance" title="Chance level: 50%"></span></div>';
+    }
+    var w = n > 0 && !isNaN(k) ? Math.max(0, Math.min(100, 100 * k / n)) : 0;
+    return '<div class="bar ' + cls + '" role="img" aria-label="' + (isNaN(k) ? 0 : k) + ' of ' + (isNaN(n) ? 0 : n) + ' sites match" style="gap:0"><span class="fill" style="width:' + w.toFixed(2) + '%"></span><span class="rest"></span><span class="chance" title="Chance level: 50%"></span></div>';
+  }
+
+  function ctlTip(c) {
+    if (!c || typeof c.frac_p05 !== 'number') return 'Same detector, wrong key: p = ' + fmtP(c && c.p);
+    return 'Median of ' + c.keys + ' wrong keys (p = ' + fmtP(c.p) + '). ' + (100 * c.frac_p05).toFixed(1) + '% of wrong keys reach p < 0.05; chance predicts 5%. Best wrong key: ' + c.k_max + '/' + c.n + '.';
+  }
+
+  function renderVerdict(r) {
+    var c = pClass(r.p), ctl = r.control || {};
+    var fallback = c === 'ok' ? 'Fingerprint detected' : c === 'warn' ? 'Weak evidence' : 'No fingerprint found';
+    var title = typeof r.verdict === 'string' && r.verdict.trim() ? r.verdict.trim() : fallback;
+    title = title.charAt(0).toUpperCase() + title.slice(1);
+    var explain;
+    if (!(num(r.n) > 0)) explain = 'No fingerprint sites were found in this code, so there is nothing to test.';
+    else if (c === 'ok') explain = 'If this code were unrelated to yours, the chance of matching your key this well is <strong>' + esc(odds(r.p)) + '</strong>. Wrong keys, as expected, sit near 50%.';
+    else if (c === 'warn') explain = 'Some agreement with your key, but not enough to rule out chance with confidence. More sites, or a less rewritten copy, would settle it.';
+    else explain = 'The agreement with your key looks like chance. Either this code was not derived from your marked code, or the key is different.';
+    var sites = Array.isArray(r.sites) ? r.sites.slice().sort(function (a, b) { return (a.line || 0) - (b.line || 0); }) : [];
+    var rows = sites.map(function (s) {
+      return '<tr><td class="num">' + esc(s.line) + '</td><td><span class="kind"><span class="chip ' + (s.match ? 'm' : 'x') + '">' + esc(s.kind) + '</span>' + esc(s.kind_name || '') + '</span></td>' +
+        '<td class="num">' + esc(s.bit) + '</td><td class="num">' + esc(s.target) + '</td><td>' + (s.match ? '<span class="yes" style="color:var(--ok-t)">match</span>' : '<span class="no">no</span>') + '</td></tr>';
+    }).join('');
+    $('#ver-result').innerHTML =
+      '<div class="verdict ' + c + '">' +
+        '<div class="vh">' + verdictBadge(r.p, null).replace('Survived', 'Proven').replace('Not detected', 'Inconclusive') + '<h3>' + esc(title) + '</h3></div>' +
+        '<div class="metrics">' +
+          '<div class="metric"><b>' + kn(r.k, r.n) + '</b><span>sites match your key</span></div>' +
+          '<div class="metric"><b>' + pct(r.k, r.n) + '</b><span>match rate (chance is 50%)</span></div>' +
+          '<div class="metric"><b>' + fmtP(r.p) + '</b><span>p-value</span></div>' +
+        '</div>' +
+        '<div class="barlbl"><span>Your key</span><span><b>' + kn(r.k, r.n) + '</b> matched</span></div>' +
+        barHtml(r.k, r.n, sites, c === 'ok' ? 'ok' : '') +
+        '<div class="legend"><span><i style="background:' + (c === 'ok' ? '#3ddc97' : '#9b6cff') + '"></i>matched site</span><span><i style="background:#3a3352"></i>unmatched site</span><span><i style="background:none;border-left:2px dashed #fff;border-radius:0;width:2px"></i>chance (50%)</span></div>' +
+        '<div class="control"><div class="barlbl"><span>Control: same code, ' + (ctl.keys ? esc(ctl.keys.toLocaleString()) + ' wrong keys (median)' : 'wrong key') + '</span><span><b>' + kn(ctl.k, ctl.n) + '</b> \u00b7 ' + pct(ctl.k, ctl.n) + ' \u00b7 p ' + fmtP(ctl.p) + '</span></div>' +
+          barHtml(ctl.k, ctl.n, null, 'thin') +
+          (typeof ctl.frac_p05 === 'number' ? '<div class="ctrlnote" style="margin-top:8px">' + esc((100 * ctl.frac_p05).toFixed(1)) + '% of wrong keys reach p &lt; 0.05 (chance predicts 5%). Best wrong key: ' + kn(ctl.k_max, ctl.n) + '.</div>' : '') + '</div>' +
+        '<p class="explain">' + explain + '</p>' +
+        (rows ? '<details class="sites"><summary>Per-site evidence (' + sites.length + ')</summary><div class="tblwrap scrolltbl" style="margin-top:8px"><table class="tbl"><thead><tr><th>Line</th><th>Kind</th><th>Bit found</th><th>Key bit</th><th>Match</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>' : '') +
+      '</div>';
+  }
+
+  /* ---------- demo ---------- */
+  function runDemo() {
+    var btn = $('#demo-btn');
+    setBusy(btn, true);
+    $('#protect').scrollIntoView({ behavior: 'smooth' });
+    doEmbed().then(function (ok) {
+      if (!ok) return;
+      setTimeout(function () { $('#attack').scrollIntoView({ behavior: 'smooth' }); }, 900);
+      return runAll();
+    }).catch(function (e) { toast(e.message, 'err'); }).then(function () { setBusy(btn, false); });
+  }
+
+  /* ---------- wiring ---------- */
+  function onActivate(el, fn) {
+    el.addEventListener('click', fn);
+    el.addEventListener('keydown', function (ev) {
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.closest('tr[tabindex]')) { ev.preventDefault(); fn(ev); }
+    });
+  }
+
+  function init() {
+    $('#embed-btn').addEventListener('click', doEmbed);
+    $('#detect-btn').addEventListener('click', doDetect);
+    $('#demo-btn').addEventListener('click', runDemo);
+    $('#run-all').addEventListener('click', runAll);
+    $$('[data-attack]').forEach(function (b) {
+      b.addEventListener('click', function () { runAttack(b.getAttribute('data-attack')); });
+    });
+    $('#src').addEventListener('input', function () { state.srcTouched = true; updateSrcMeta(); });
+    $('#key').addEventListener('input', function () { if (!state.verKeyTouched) $('#ver-key').value = $('#key').value; });
+    $('#ver-key').addEventListener('input', function () { state.verKeyTouched = true; });
+    $('#copy-marked').addEventListener('click', function () { if (state.embed) copyWithToast(state.embed.marked, 'Marked code'); });
+    $('#view-diff').addEventListener('click', function () { state.protectView = 'diff'; renderMarkedView(); });
+    $('#view-marked').addEventListener('click', function () { state.protectView = 'marked'; renderMarkedView(); });
+    $('#av-diff').addEventListener('click', function () { state.viewerMode = 'diff'; renderViewer(); });
+    $('#av-code').addEventListener('click', function () { state.viewerMode = 'code'; renderViewer(); });
+    $('#av-copy').addEventListener('click', function () {
+      var r = state.results[state.selected];
+      if (r && r.data) copyWithToast(r.data.attacked || '', 'Attacked code');
+    });
+    $('#av-verify').addEventListener('click', function () {
+      var r = state.results[state.selected];
+      if (!r || !r.data) return;
+      $('#ver-src').value = r.data.attacked || '';
+      $('#verify').scrollIntoView({ behavior: 'smooth' });
+      toast('Attacked code sent to Verify. Press Detect.', 'info');
+    });
+    onActivate($('#atk-rows'), function (ev) {
+      var tr = ev.target.closest('tr[data-row]');
+      if (tr) selectRow(tr.getAttribute('data-row'));
+    });
+    onActivate($('#embed-sites'), function (ev) {
+      var tr = ev.target.closest('tr[data-line]');
+      if (!tr) return;
+      if (state.protectView !== 'diff' && state.protectView !== 'marked') state.protectView = 'diff';
+      jumpToLine(tr.getAttribute('data-line'));
+    });
+    renderAttackTable();
+    loadHealth();
+    loadSample();
+  }
+
+  try { init(); } catch (e) {
+    if (window.console) console.error(e);
+    try { toast('The page failed to start: ' + e.message, 'err'); } catch (_) {}
+  }
+})();
+</script>
+</body>
+</html>

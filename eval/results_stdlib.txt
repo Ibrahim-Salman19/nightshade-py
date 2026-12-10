@@ -1,0 +1,82 @@
+fractions.py                 sites=  36 set=  31 t= 1.86s unparse-k/n=31/36 p=6.5e-06 cleanp=0.88
+bisect.py                    sites=  11 set=  11 t= 0.07s unparse-k/n=11/11 p=4.9e-04 cleanp=0.11
+lzma.py                      sites=  13 set=  13 t= 0.14s unparse-k/n=13/13 p=1.2e-04 cleanp=0.71
+telnetlib.py                 sites=  25 set=  25 t= 0.30s unparse-k/n=25/25 p=3.0e-08 cleanp=0.11
+threading.py                 sites=  67 set=  67 t= 0.95s unparse-k/n=67/67 p=6.8e-21 cleanp=0.84
+functools.py                 sites=  47 set=  44 t= 4.47s unparse-k/n=44/47 p=1.2e-10 cleanp=0.81
+csv.py                       sites=  22 set=  22 t= 0.29s unparse-k/n=22/22 p=2.4e-07 cleanp=0.86
+contextvars.py               sites=   0 set=   0 t= 0.00s unparse-k/n=0/0 p=1.0e+00 cleanp=1.00
+pipes.py                     sites=  13 set=  10 t= 0.45s unparse-k/n=10/13 p=4.6e-02 cleanp=0.87
+shlex.py                     sites=  28 set=  26 t= 1.02s unparse-k/n=26/28 p=1.5e-06 cleanp=0.91
+symtable.py                  sites=  13 set=  13 t= 0.10s unparse-k/n=13/13 p=1.2e-04 cleanp=0.87
+nntplib.py                   sites=  42 set=  40 t= 3.96s unparse-k/n=40/42 p=2.1e-10 cleanp=0.78
+uu.py                        sites=  12 set=  12 t= 0.13s unparse-k/n=12/12 p=2.4e-04 cleanp=0.07
+imp.py                       sites=  18 set=  14 t= 0.70s unparse-k/n=14/18 p=1.5e-02 cleanp=0.12
+hmac.py                      sites=  10 set=  10 t= 0.10s unparse-k/n=10/10 p=9.8e-04 cleanp=0.17
+pyclbr.py                    sites=  26 set=  26 t= 0.22s unparse-k/n=26/26 p=1.5e-08 cleanp=0.84
+decimal.py                   sites=   0 set=   0 t= 0.00s unparse-k/n=0/0 p=1.0e+00 cleanp=1.00
+tabnanny.py                  sites=  15 set=  14 t= 0.12s unparse-k/n=14/15 p=4.9e-04 cleanp=0.70
+argparse.py                  sites= 140 set= 138 t=25.97s unparse-k/n=138/140 p=7.1e-39 cleanp=0.72
+gzip.py                      sites=  24 set=  22 t= 1.42s unparse-k/n=22/24 p=1.8e-05 cleanp=0.58
+contextlib.py                sites=  21 set=  21 t= 0.22s unparse-k/n=21/21 p=4.8e-07 cleanp=0.81
+_compat_pickle.py            sites=   1 set=   1 t= 0.03s unparse-k/n=1/1 p=5.0e-01 cleanp=0.50
+compileall.py                sites=  15 set=  15 t= 0.18s unparse-k/n=15/15 p=3.1e-05 cleanp=0.50
+socketserver.py              sites=  30 set=  30 t= 0.22s unparse-k/n=30/30 p=9.3e-10 cleanp=0.43
+typing.py                    sites= 179 set= 164 t=29.61s unparse-k/n=164/179 p=3.7e-33 cleanp=0.73
+fnmatch.py                   sites=  16 set=  16 t= 0.17s unparse-k/n=16/16 p=1.5e-05 cleanp=0.96
+wave.py                      sites=  28 set=  27 t= 1.35s unparse-k/n=27/28 p=1.1e-07 cleanp=0.17
+platform.py                  sites=  50 set=  50 t= 0.51s unparse-k/n=50/50 p=8.9e-16 cleanp=0.44
+tarfile.py                   sites= 158 set= 154 t=67.27s unparse-k/n=154/158 p=7.0e-41 cleanp=0.88
+py_compile.py                sites=  11 set=  11 t= 0.08s unparse-k/n=11/11 p=4.9e-04 cleanp=0.50
+calendar.py                  sites=  21 set=  21 t= 0.60s unparse-k/n=21/21 p=4.8e-07 cleanp=0.81
+smtpd.py                     sites=  92 set=  91 t= 7.12s unparse-k/n=91/92 p=1.9e-26 cleanp=0.54
+types.py                     sites=  22 set=  21 t= 0.46s unparse-k/n=21/22 p=5.5e-06 cleanp=0.58
+optparse.py                  sites=  76 set=  73 t=10.33s unparse-k/n=73/76 p=9.7e-19 cleanp=0.45
+subprocess.py                sites= 131 set= 130 t=16.69s unparse-k/n=130/131 p=4.8e-38 cleanp=0.50
+pkgutil.py                   sites=  51 set=  50 t= 1.53s unparse-k/n=50/51 p=2.3e-14 cleanp=0.99
+cgitb.py                     sites=  30 set=  30 t= 0.29s unparse-k/n=30/30 p=9.3e-10 cleanp=0.90
+pickle.py                    sites= 118 set= 110 t=13.20s unparse-k/n=110/118 p=2.4e-24 cleanp=0.68
+_aix_support.py              sites=   2 set=   2 t= 0.02s unparse-k/n=2/2 p=2.5e-01 cleanp=0.75
+crypt.py                     sites=  10 set=  10 t= 0.04s unparse-k/n=10/10 p=9.8e-04 cleanp=0.62
+_osx_support.py              sites=  17 set=  15 t= 0.40s unparse-k/n=15/17 p=1.2e-03 cleanp=0.17
+_compression.py              sites=  10 set=  10 t= 0.04s unparse-k/n=10/10 p=9.8e-04 cleanp=0.95
+sre_parse.py                 sites= 103 set=  83 t= 7.77s unparse-k/n=83/103 p=1.3e-10 cleanp=0.65
+zipimport.py                 sites=  34 set=  33 t= 1.23s unparse-k/n=33/34 p=2.0e-09 cleanp=0.70
+pdb.py                       sites= 121 set= 119 t= 9.12s unparse-k/n=119/121 p=2.8e-33 cleanp=0.18
+string.py                    sites=  16 set=  15 t= 0.26s unparse-k/n=15/16 p=2.6e-04 cleanp=0.96
+netrc.py                     sites=  12 set=  11 t= 0.11s unparse-k/n=11/12 p=3.2e-03 cleanp=0.81
+_strptime.py                 sites=  26 set=  26 t= 0.29s unparse-k/n=26/26 p=1.5e-08 cleanp=0.72
+tokenize.py                  sites=  36 set=  34 t= 1.64s unparse-k/n=34/36 p=9.7e-09 cleanp=0.97
+mailbox.py                   sites= 104 set= 103 t=15.11s unparse-k/n=103/104 p=5.2e-30 cleanp=0.86
+_threading_local.py          sites=   4 set=   4 t= 0.03s unparse-k/n=4/4 p=6.2e-02 cleanp=0.94
+copyreg.py                   sites=  20 set=  19 t= 0.24s unparse-k/n=19/20 p=2.0e-05 cleanp=0.25
+__phello__.foo.py            sites=   0 set=   0 t= 0.00s unparse-k/n=0/0 p=1.0e+00 cleanp=1.00
+pprint.py                    sites=  48 set=  46 t= 2.65s unparse-k/n=46/48 p=4.2e-12 cleanp=0.33
+_pyio.py                     sites= 119 set= 114 t=13.90s unparse-k/n=114/119 p=2.9e-28 cleanp=0.43
+doctest.py                   sites=  90 set=  83 t= 9.02s unparse-k/n=83/90 p=6.6e-18 cleanp=0.54
+antigravity.py               sites=   1 set=   1 t= 0.01s unparse-k/n=1/1 p=5.0e-01 cleanp=0.50
+operator.py                  sites=  12 set=  12 t= 0.10s unparse-k/n=12/12 p=2.4e-04 cleanp=0.19
+nturl2path.py                sites=   0 set=   0 t= 0.02s unparse-k/n=0/0 p=1.0e+00 cleanp=1.00
+cProfile.py                  sites=   3 set=   3 t= 0.04s unparse-k/n=3/3 p=1.2e-01 cleanp=1.00
+_distutils_system_mod.py     sites=  13 set=  13 t= 0.05s unparse-k/n=13/13 p=1.2e-04 cleanp=0.50
+codeop.py                    sites=   4 set=   4 t= 0.02s unparse-k/n=4/4 p=6.2e-02 cleanp=0.69
+aifc.py                      sites=  64 set=  63 t= 3.10s unparse-k/n=63/64 p=3.5e-18 cleanp=0.02
+os.py                        sites=  49 set=  48 t= 0.43s unparse-k/n=48/49 p=8.9e-14 cleanp=0.02
+copy.py                      sites=  21 set=  21 t= 0.13s unparse-k/n=21/21 p=4.8e-07 cleanp=0.50
+getopt.py                    sites=  15 set=  14 t= 0.21s unparse-k/n=14/15 p=4.9e-04 cleanp=0.50
+signal.py                    sites=   2 set=   2 t= 0.02s unparse-k/n=2/2 p=2.5e-01 cleanp=1.00
+weakref.py                   sites=  24 set=  22 t= 0.99s unparse-k/n=22/24 p=1.8e-05 cleanp=0.58
+dis.py                       sites=  16 set=  16 t= 0.20s unparse-k/n=16/16 p=1.5e-05 cleanp=0.60
+bdb.py                       sites=  53 set=  47 t= 2.27s unparse-k/n=47/53 p=2.9e-09 cleanp=0.21
+profile.py                   sites=  21 set=  21 t= 0.14s unparse-k/n=21/21 p=4.8e-07 cleanp=0.33
+stat.py                      sites=   1 set=   1 t= 0.02s unparse-k/n=1/1 p=5.0e-01 cleanp=0.50
+traceback.py                 sites=  32 set=  31 t= 1.28s unparse-k/n=31/32 p=7.7e-09 cleanp=0.19
+graphlib.py                  sites=  13 set=  13 t= 0.06s unparse-k/n=13/13 p=1.2e-04 cleanp=0.50
+datetime.py                  sites= 144 set= 134 t=18.80s unparse-k/n=134/144 p=3.7e-29 cleanp=0.60
+sched.py                     sites=   6 set=   6 t= 0.03s unparse-k/n=6/6 p=1.6e-02 cleanp=0.89
+re.py                        sites=  11 set=  11 t= 0.06s unparse-k/n=11/11 p=4.9e-04 cleanp=0.97
+webbrowser.py                sites=  37 set=  36 t= 1.31s unparse-k/n=36/37 p=2.8e-10 cleanp=0.16
+abc.py                       sites=   0 set=   0 t= 0.01s unparse-k/n=0/0 p=1.0e+00 cleanp=1.00
+sitecustomize.py             sites=   1 set=   1 t= 0.00s unparse-k/n=1/1 p=5.0e-01 cleanp=0.50
+{'files': 80, 'sites': 2927, 'set': 2800, 'fail': 0, 'noneq': 0, 'surv_k': 2800, 'surv_n': 2927}
+clean files with p<0.001: 0 of 80 ; p<0.05: 2
