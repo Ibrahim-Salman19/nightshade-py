@@ -221,6 +221,58 @@ footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .toast.out{opacity:0;transition:opacity .2s}
 @keyframes tin{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---- polish: dark code surfaces, hero, structure ---- */
+header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.96)}
+.card{box-shadow:0 1px 2px rgba(28,25,23,.05)}
+section.step{border-top:1px solid var(--line);margin-top:32px;padding-top:32px}
+.sec-head h2{font-size:22px}
+.hero{padding:56px 0 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,520px);gap:48px;align-items:center}
+@media (max-width:980px){.hero{grid-template-columns:minmax(0,1fr);gap:28px}}
+.hero h1{font-size:44px;line-height:1.08;letter-spacing:-.03em;font-weight:700;margin-bottom:14px}
+.hero p.lead{font-size:17px;margin-bottom:22px;max-width:560px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;margin-bottom:26px;max-width:560px;font-size:14px;color:var(--text)}
+.fact::before{content:"\2713";width:auto;height:auto;background:none;color:var(--ok);font-weight:700;font-size:13px}
+.hero-demo{background:#1c1917;border-radius:10px;overflow:hidden;box-shadow:0 1px 2px rgba(28,25,23,.08),0 12px 32px -12px rgba(28,25,23,.35)}
+.hd-head{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #292524;color:#a8a29e;font:12px var(--mono)}
+.hd-head b{color:#e7e5e4;font-weight:500}
+.hd-body{padding:8px 0;font:13px/1.7 var(--mono);color:#e7e5e4}
+.hd-body .ln{padding-right:14px}
+.hd-body .ln .s{width:28px}
+.hd-foot{display:flex;flex-wrap:wrap;gap:6px 16px;padding:10px 14px;border-top:1px solid #292524;color:#a8a29e;font-size:12.5px}
+.hd-foot span::before{content:"\2022";margin-right:6px;color:#57534e}
+textarea.code{background:#1c1917;color:#e7e5e4;border-color:#1c1917;caret-color:#fafaf9;scrollbar-color:#44403c transparent}
+textarea.code::placeholder{color:#78716c}
+textarea.code:focus{border-color:#78716c;box-shadow:0 0 0 3px rgba(120,113,108,.18)}
+.codeview,.hd-body{scrollbar-color:#44403c transparent}
+.codeview{background:#1c1917;border-color:#1c1917;color:#e7e5e4}
+.codeview .ln .g,.codeview .ln .s{color:#57534e}
+.codeview .ln.add,.hd-body .ln.add{background:rgba(34,197,94,.13)}
+.codeview .ln.add .s,.hd-body .ln.add .s{color:#4ade80}
+.codeview .ln.del,.hd-body .ln.del{background:rgba(239,68,68,.13)}
+.codeview .ln.del .s,.hd-body .ln.del .s{color:#f87171}
+.codeview .ln.del .c,.hd-body .ln.del .c{color:#fca5a5}
+.codeview .ln.add mark,.hd-body .ln.add mark{background:rgba(74,222,128,.32);color:#f0fdf4}
+.codeview .ln.del mark,.hd-body .ln.del mark{background:rgba(248,113,113,.32);color:#fef2f2}
+.codeview .ln.flash{animation:flashd 1.2s ease}
+@keyframes flashd{0%,40%{background:rgba(253,224,71,.22)}}
+.codeview .chip,.hd-body .chip{border-color:#44403c;color:#a8a29e;background:#292524}
+.codeview .chip.on,.hd-body .chip.on{background:#fafaf9;border-color:#fafaf9;color:#1c1917}
+.codeview .chip.m{border-color:rgba(74,222,128,.45);color:#4ade80;background:rgba(74,222,128,.1)}
+.codeview .chip.x{border-color:rgba(248,113,113,.45);color:#fca5a5;background:rgba(248,113,113,.1)}
+.codeview .t-kw,.hd-body .t-kw{color:#fafaf9;font-weight:600}
+.codeview .t-str,.hd-body .t-str{color:#fcd34d}
+.codeview .t-com{color:#78716c}
+.codeview .t-num,.hd-body .t-num{color:#fdba74}
+.codeview .t-bi,.hd-body .t-bi{color:#d6d3d1}
+.codeview .empty{color:#a8a29e}
+.verdict.ok,.verdict.warn{background:var(--panel)}
+.verdict.ok{border-top:3px solid var(--ok)}
+.verdict.warn{border-top:3px solid #d97706}
+.summary{border-radius:8px}
+.tiles{box-shadow:0 1px 2px rgba(28,25,23,.05)}
+.tile .v{font-size:28px;font-weight:650;letter-spacing:-.02em}
+.metric b{font-size:24px;letter-spacing:-.02em}
 </style>
 </head>
 <body>
@@ -243,20 +295,33 @@ footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
 <main id="top">
   <div class="wrap">
     <div class="hero">
-            <h1>Prove it's your code.</h1>
-      <p class="lead">Nightshade-Py hides a keyed fingerprint in Python source without changing what it does. Later, your key proves whether other code was derived from it.</p>
-      <div class="facts">
-        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Behaviour preserved, checked on the AST</div>
-        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>Survives black/ruff, renaming, comment stripping</div>
-        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg>HMAC-SHA256 keyed bits</div>
-        <div class="fact"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 3v18h18M7 15l4-4 3 3 6-7"/></svg>Binomial p-value evidence</div>
+      <div>
+        <h1>Prove it's your code.</h1>
+        <p class="lead">Nightshade-Py hides a keyed fingerprint in Python source without changing what it does. Later, your key proves whether other code was derived from it.</p>
+        <div class="facts">
+          <div class="fact">Behaviour preserved, checked on the AST</div>
+          <div class="fact">Survives black/ruff, renaming, comment stripping</div>
+          <div class="fact">HMAC-SHA256 keyed bits</div>
+          <div class="fact">Binomial p-value evidence</div>
+        </div>
+        <div class="cta">
+          <button class="btn primary big" id="demo-btn" type="button">Run the full demo</button>
+          <small>Embeds the sample, then runs every attack.</small>
+        </div>
       </div>
-      <div class="cta">
-        <button class="btn primary big" id="demo-btn" type="button">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>Run the full demo
-        </button>
-        <small>Embeds the sample, then runs every attack.</small>
-      </div>
+      <figure class="hero-demo" aria-label="Example of fingerprint rewrites" style="margin:0">
+        <div class="hd-head"><b>inventory.py</b><span>example rewrites</span></div>
+        <div class="hd-body">
+          <div class="ln del"><span class="s">&minus;</span><span class="c">    cache = <mark>{}</mark></span></div>
+          <div class="ln add"><span class="s">+</span><span class="c">    cache = <mark>dict()</mark></span><span class="chips"><span class="chip on">S8 &middot; bit 1</span></span></div>
+          <div class="ln del"><span class="s">&minus;</span><span class="c">    <span class="t-kw">for</span> size <span class="t-kw">in</span> <mark>[</mark><span class="t-str">"S"</span>, <span class="t-str">"M"</span>, <span class="t-str">"L"</span><mark>]</mark>:</span></div>
+          <div class="ln add"><span class="s">+</span><span class="c">    <span class="t-kw">for</span> size <span class="t-kw">in</span> <mark>(</mark><span class="t-str">"S"</span>, <span class="t-str">"M"</span>, <span class="t-str">"L"</span><mark>)</mark>:</span><span class="chips"><span class="chip on">S4 &middot; bit 1</span></span></div>
+          <div class="ln del"><span class="s">&minus;</span><span class="c">        <span class="t-kw">return</span></span></div>
+          <div class="ln add"><span class="s">+</span><span class="c">        <span class="t-kw">return</span> <mark><span class="t-kw">None</span></mark></span><span class="chips"><span class="chip on">S7 &middot; bit 1</span></span></div>
+          <div class="ln"><span class="s"></span><span class="c">    <span class="t-kw">pass</span></span><span class="chips"><span class="chip">S6 &middot; bit 0</span></span></div>
+        </div>
+        <figcaption class="hd-foot"><span>Runs identically</span><span>1 bit per site</span><span>Invisible without the key</span></figcaption>
+      </figure>
     </div>
 
     <!-- 1 PROTECT -->

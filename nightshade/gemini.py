@@ -145,7 +145,8 @@ def rewrite(code: str) -> tuple[str, str]:
                 model=model, contents=prompt, config=types.GenerateContentConfig(**cfg)
             )
         except Exception as exc:  # noqa: BLE001
-            if "thinking" not in str(exc).lower() or "thinking_config" not in cfg:
+            msg = str(exc).lower()
+            if "thinking_config" not in cfg or not ("thinking" in msg or "invalid_argument" in msg or "invalid argument" in msg):
                 raise
             del cfg["thinking_config"]  # model refuses the setting; call it plainly
             cfg["http_options"] = types.HttpOptions(timeout=remaining_ms(cap))
