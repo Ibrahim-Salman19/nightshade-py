@@ -6,6 +6,20 @@ The fingerprint survives formatters (black, ruff), comment and docstring strippi
 
 > This rebuilds, in Python and from scratch, the idea behind the team's earlier Java tool [night-shade](https://github.com/Ibrahim-Salman19/night-shade). The focus has moved from obfuscation to **provable provenance**.
 
+## Try it in 60 seconds
+
+1. Open **https://nightshade-py.vercel.app** and click **Run the full demo**. It embeds a fingerprint in the sample program, then runs every attack on it, including a Gemini rewrite (7–14 s).
+2. **Protect:** the diff shows the small rewrites (`[]` → `list()`, a swapped if/else, `return` → `return None`). The tiles show how many sites were found and how many were rewritten. The program's behaviour does not change.
+3. **Attack lab:** one row per attack, with `k` of `n` bits matching, the p-value and a verdict. Reformat, rename and strip each leave 30/31 bits (p = 1.5e-8). The Gemini row is expected to say *not detected*; see Results.
+4. **Verify:** the detector's verdict for the suspicious code, next to the control: the same code scored under 1,000 wrong keys, whose median should sit near 50%. Use **Send to Verify** in the Attack lab to check any attacked version yourself.
+
+## Why it matters
+
+- Copied code usually loses its comments and license header first. This fingerprint is in the program's structure, so deleting comments, reformatting or renaming does not remove it.
+- It gives a number instead of an opinion: a p-value, checked against 1,000 wrong keys on the same code.
+- Marking is safe to ship: across 80 CPython modules there were 0 crashes and 0 equivalence failures.
+- It reports its own weakness: an LLM rewrite erases most of the fingerprint today, and the app shows that result rather than hiding it.
+
 ## How it works
 
 Python often has two spellings that compile to the same program. Each such place is a **site**, and each site carries one bit:
