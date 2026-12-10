@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%231c1917%27/%3E%3Cpath d=%27M20 7a10 10 0 1 0 6 16A8 8 0 0 1 20 7z%27 fill=%27%23fafaf9%27/%3E%3C/svg%3E">
 <title>Nightshade-Py · Prove it's your code</title>
-<meta name="description" content="Nightshade-Py hides a secret, keyed fingerprint in Python source code that survives formatters, renaming and AI rewrites, and proves provenance with a p-value.">
+<meta name="description" content="Nightshade-Py hides a secret, keyed fingerprint in Python source code that survives formatters, renaming and comment stripping, and measures provenance with a p-value.">
 <style>
 :root{
   --bg:#fafaf9; --panel:#ffffff; --panel2:#f5f5f4; --line:#e7e5e4; --line2:#d6d3d1;
@@ -297,10 +297,10 @@ textarea.code:focus{border-color:#78716c;box-shadow:0 0 0 3px rgba(120,113,108,.
     <div class="hero">
       <div>
         <h1>Prove it's your code.</h1>
-        <p class="lead">Nightshade-Py hides a keyed fingerprint in Python source without changing what it does. Later, your key proves whether other code was derived from it.</p>
+        <p class="lead">Nightshade-Py hides a keyed fingerprint in Python source without changing what it does. Later, your key gives a p-value for whether other code was derived from it.</p>
         <div class="facts">
           <div class="fact">Behaviour preserved, checked on the AST</div>
-          <div class="fact">Survives black/ruff, renaming, comment stripping</div>
+          <div class="fact">Survives reformatting, renaming, comment stripping</div>
           <div class="fact">HMAC-SHA256 keyed bits</div>
           <div class="fact">Binomial p-value evidence</div>
         </div>
@@ -1086,7 +1086,7 @@ if __name__ == "__main__":
     } else {
       el.className = 'summary ' + (s.survived === s.done ? 'good' : s.survived > 0 ? 'mid' : '');
       head = 'Fingerprint survived ' + s.survived + ' of ' + s.done + ' attack' + (s.done === 1 ? '' : 's') + ' at p &lt; 0.001';
-      sub = (s.survived === s.done ? 'Every transformed copy still proves it came from your code.' : 'Click a row to inspect what each attack did to the code.') + failNote;
+      sub = (s.survived === s.done ? 'Every transformed copy still carries your fingerprint.' : 'Click a row to inspect what each attack did to the code.') + failNote;
     }
     el.innerHTML = '<div class="score">' + s.survived + '<small>/' + total + '</small></div><div class="txt">' + head + '<small>' + sub + '</small></div>';
   }
@@ -1258,7 +1258,7 @@ if __name__ == "__main__":
       if (!r || !r.data) return;
       $('#ver-src').value = r.data.attacked || '';
       $('#verify').scrollIntoView({ behavior: 'smooth' });
-      toast('Attacked code sent to Verify. Press Detect.', 'info');
+      doDetect();
     });
     onActivate($('#atk-rows'), function (ev) {
       var tr = ev.target.closest('tr[data-row]');

@@ -81,7 +81,7 @@ The server never executes submitted code. It only parses it.
 - **Prior art.** Watermarking code with semantics-preserving transformations was proposed in *CodeMark* (FSE 2023). Nightshade-Py's additions are:
   - keyed per-site bits with a closed-form p-value;
   - rename-proof site anchoring;
-  - an equivalence proof after every edit;
+  - a canonical-AST equivalence check after every edit;
   - in-place text edits that keep comments;
   - a built-in attack lab with Gemini as the adversary.
 - **Watermark removal.** Attacks that try to remove watermarks exist (e.g. *DeCoMa*, 2025). A determined rewrite, by a human or an LLM, can erase bits, and a Gemini rewrite currently does (see Results). The Attack Lab measures exactly how many survive instead of claiming immunity. Making sites that an LLM rewrite tends to keep is the next step.

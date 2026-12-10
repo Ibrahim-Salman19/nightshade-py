@@ -106,6 +106,8 @@ def route_post(path: str, body: dict) -> tuple[int, dict]:
         if attack == "gemini":
             if not gemini.available():
                 raise _err(503, "GEMINI_API_KEY not configured on the server")
+            if len(code.encode("utf-8", "replace")) > 20 * 1024:
+                raise _err(413, "Gemini rewrite is limited to 20 KB of code")
             try:
                 attacked, model = gemini.rewrite(code)
             except RuntimeError as exc:
@@ -177,6 +179,8 @@ class handler(BaseHTTPRequestHandler):
             status, payload = exc.status, exc.payload
             if status == 404:
                 payload = {**payload, "path": self.path}
+        except (MemoryError, RecursionError):
+            status, payload = 400, {"error": "code is too deeply nested to parse"}
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             status, payload = 500, {"error": f"{type(exc).__name__}: {exc}"}
