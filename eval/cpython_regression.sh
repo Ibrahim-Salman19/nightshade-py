@@ -8,6 +8,8 @@
 # out: copy Lib/test from the source release of exactly the same version.
 # Nothing in PREFIX is changed. Set TMPDIR to choose where the two copies go, and
 # keep it short: the multiprocessing tests need room for a socket path (108 bytes).
+# Some of these tests are timing races. Repeat any that differ on both copies
+# before blaming the mark.
 set -euo pipefail
 
 prefix=$(cd "$1" && pwd)

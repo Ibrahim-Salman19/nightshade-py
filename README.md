@@ -17,7 +17,7 @@ The fingerprint survives formatters (black, ruff), comment and docstring strippi
 
 - Copied code usually loses its comments and license header first. This fingerprint is in the program's structure, so deleting comments, reformatting or renaming does not remove it.
 - It gives a number instead of an opinion: a p-value, checked against 1,000 wrong keys on the same code.
-- Marking keeps behaviour: with 532 modules of the CPython standard library marked, every test in CPython's own suite that passed before still passes.
+- Marking keeps behaviour: with 532 modules of the CPython standard library marked, CPython's own suite of 40,046 tests shows no difference that marking causes.
 - It reports its own weakness: an LLM rewrite erases most of the fingerprint today, and the app shows that result rather than hiding it.
 
 ## How it works
@@ -44,7 +44,11 @@ Python often has two spellings that compile to the same program. Each such place
 
 ## Results (measured, reproducible)
 
-- **Behaviour, CPython standard library.** 532 modules of the CPython 3.12.13 library were marked (all but the tests, `idlelib`, `lib2to3` and `turtledemo`; 10,856 sites, 4,762 rewritten), and CPython's own regression suite was run on the plain and the marked copy with `eval/cpython_regression.sh`. Of **40,046 tests, 40,041 had the same outcome** on both. The other 5 ran on the marked copy but were skipped on the plain one, because they depend on free file descriptors and the length of a socket path; run again, they pass on both. 37 of the 492 test files fail, the same 37 on both copies, mostly because this build of CPython comes without the `_testcapi` module.
+- **Behaviour, CPython standard library.** 532 modules of the CPython 3.12.13 library were marked (all but the tests, `idlelib`, `lib2to3` and `turtledemo`; 10,856 sites), and CPython's own regression suite was run on the plain and the marked copy (`eval/cpython_regression.sh` repeats this). Two full runs, each with its own key, ran 40,046 tests per copy: **40,041 and 40,042 had the same outcome** on both copies. What differed does not come from marking:
+  - Five tests in the first run and three in the second were skipped on the plain copy only, because they depend on free file descriptors and the length of a socket path.
+  - `test_ssl`'s `test_wrong_cert_tls13` failed on the marked copy in the second run. It is a timing race: repeated on an idle machine it passes 60 of 60 times on both copies, and under heavy load it fails 16 of 120 times on the plain copy and 12 of 120 on the marked one.
+
+  Another 37 of the 492 test files fail on both copies, mostly because this build of CPython comes without the `_testcapi` module.
 - **Behaviour, random programs.** `tests/test_fuzz.py` generates programs from the constructs being rewritten, runs the original and the marked copy, and compares everything they do. The CI run covers 400 programs on each Python version.
 - **Typed code.** Marked copies of this package pass `mypy --strict` and the package's own tests. CI repeats this with a new key on every run.
 - **stdlib sweep** (`python3 eval/stdlib_sweep.py 80`, log in `eval/results_stdlib.txt`). Across **80 CPython modules (3,063 sites)**:
