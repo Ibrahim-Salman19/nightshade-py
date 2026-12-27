@@ -1,28 +1,100 @@
-"""Embed into many stdlib modules; check parse, equivalence, timing, survival of ast.unparse."""
-import ast, glob, os, sys, time, random
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from nightshade.watermark import embed, detect
+"""Measure Nightshade-Py on CPython's own standard library.
 
-files = sorted(glob.glob(os.path.join(os.path.dirname(os.__file__), "*.py")))
-limit = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-random.seed(0); random.shuffle(files); files = files[:limit]
-tot = dict(files=0, sites=0, set=0, fail=0, noneq=0, surv_k=0, surv_n=0)
-fp = []
-for f in files:
-    src = open(f, encoding="utf-8", errors="replace").read()
-    try: ast.parse(src)
-    except SyntaxError: continue
-    t = time.time()
-    try:
-        r = embed(src, "uet-2026-demo-key")
-    except Exception as e:
-        tot["fail"] += 1; print("FAIL", f, type(e).__name__, e); continue
-    dt = time.time() - t
-    tot["files"] += 1; tot["sites"] += r["n_sites"]; tot["set"] += r["n_set"]
-    if not r["equivalent"]: tot["noneq"] += 1; print("NONEQ", f)
-    d = detect(ast.unparse(ast.parse(r["marked"])), "uet-2026-demo-key", with_control=False)
-    tot["surv_k"] += d["k"]; tot["surv_n"] += d["n"]
-    clean = detect(src, "some-other-key", with_control=False); fp.append(clean["p"])
-    print(f"{os.path.basename(f):28s} sites={r['n_sites']:4d} set={r['n_set']:4d} t={dt:5.2f}s unparse-k/n={d['k']}/{d['n']} p={d['p']:.1e} cleanp={clean['p']:.2f}")
-print(tot)
-print("clean files with p<0.001:", sum(p < 1e-3 for p in fp), "of", len(fp), "; p<0.05:", sum(p < 0.05 for p in fp))
+    python3 eval/stdlib_sweep.py [number of modules]    # default 80
+
+Marks each module and checks that it compiles, is equivalent, and keeps its
+bits through a full reformat. Then checks that unmarked code is not flagged:
+file by file, and with all files pooled, under many unrelated keys.
+"""
+
+import ast
+import os
+import random
+import sys
+import time
+import warnings
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from nightshade import detect, embed
+from nightshade.core import active, collect_sites, key_bit
+from nightshade.stats import binom_pvalue, combine, majority_votes
+
+KEY = "uet-2026-demo-key"
+NULL_KEYS = 2000
+
+
+def modules(limit):
+    paths = sorted(Path(os.__file__).parent.glob("*.py"))
+    random.Random(0).shuffle(paths)
+    for path in paths[:limit]:
+        try:
+            src = path.read_text(encoding="utf-8")
+            ast.parse(src)
+        except (SyntaxError, ValueError):
+            continue
+        yield path.name, src
+
+
+def sweep(files):
+    total = Counter()
+    for name, src in files:
+        start = time.perf_counter()
+        r = embed(src, KEY)
+        seconds = time.perf_counter() - start
+        compile(r["marked"], name, "exec", dont_inherit=True)
+        after = detect(ast.unparse(ast.parse(r["marked"])), KEY, with_control=False)
+        total["files"] += 1
+        total["sites"] += r["n_sites"]
+        total["set"] += r["n_set"]
+        total["not equivalent"] += not r["equivalent"]
+        total["survived reformat"] += after["k"]
+        print(
+            f"{name:28s} set {r['n_set']:4d}/{r['n_sites']:<4d} {seconds:5.2f}s  "
+            f"after reformat {after['k']:4d}/{after['n']:<4d} p={after['p']:.1e}"
+        )
+    print("\nmarked:", dict(total), f"({total['set'] / total['sites']:.1%} of sites set)")
+
+
+def false_positives(files):
+    """How often unrelated keys reach a threshold on unmarked code."""
+    evidence = [[(s.sid, s.bit) for s in active(collect_sites(ast.parse(src)))] for _, src in files]
+    evidence = [e for e in evidence if e]
+    votes = majority_votes(evidence)
+    single, tree, naive = Counter(), Counter(), Counter()
+    for i in range(NULL_KEYS):
+        key = f"unrelated-{i}".encode()
+        bits = {sid: key_bit(key, sid) for e in evidence for sid, _ in e}
+        ks = [sum(bits[sid] == bit for sid, bit in e) for e in evidence]
+        ps = [binom_pvalue(k, len(e)) for k, e in zip(ks, evidence, strict=True)]
+        pooled = binom_pvalue(sum(bits[sid] == bit for sid, bit in votes), len(votes))
+        for limit in (0.05, 1e-3):
+            single[limit] += sum(p < limit for p in ps)
+            tree[limit] += combine(pooled, ps) < limit
+            naive[limit] += binom_pvalue(sum(ks), sum(map(len, evidence))) < limit
+    n_single = NULL_KEYS * len(evidence)
+    print(f"\nunmarked code, {NULL_KEYS} unrelated keys, share reaching p < 0.05 and p < 0.001:")
+    print(
+        f"  one file at a time       {single[0.05] / n_single:7.3%}  {single[1e-3] / n_single:7.3%}"
+    )
+    print(
+        f"  all files, as reported   {tree[0.05] / NULL_KEYS:7.3%}  {tree[1e-3] / NULL_KEYS:7.3%}"
+    )
+    print(
+        f"  all files, naive count   {naive[0.05] / NULL_KEYS:7.3%}  {naive[1e-3] / NULL_KEYS:7.3%}"
+        "  (not used: repeated ids are not independent)"
+    )
+
+
+def main():
+    warnings.simplefilter("ignore")
+    files = list(modules(int(sys.argv[1]) if len(sys.argv) > 1 else 80))
+    print(f"Python {sys.version.split()[0]}, {len(files)} modules")
+    sweep(files)
+    false_positives(files)
+
+
+if __name__ == "__main__":
+    main()

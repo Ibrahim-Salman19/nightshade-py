@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python -m pytest
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+
+  # Mark this package with a fresh key, then hold the marked copy to the same
+  # standard as the original: all tests, strict typing, and a positive detection.
+  marked-copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev]"
+      - run: |
+          python -m nightshade keygen > "$RUNNER_TEMP/ci.key"
+          python -m nightshade embed nightshade --key-file "$RUNNER_TEMP/ci.key"
+          git diff --stat -- nightshade
+          python -m nightshade detect nightshade --key-file "$RUNNER_TEMP/ci.key" --exit-code
+      - run: python -m pytest
+      - run: mypy
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - name: Install the wheel and use it outside the checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          cp -r samples "$RUNNER_TEMP/samples"
+          cd "$RUNNER_TEMP"
+          venv/bin/nightshade keygen > my.key
+          venv/bin/nightshade embed samples --key-file my.key --out marked
+          venv/bin/nightshade detect marked --key-file my.key --exit-code
+      - name: The deployed dependency set installs and imports
+        run: |
+          python -m pip install -r requirements.txt
+          python -c "from google import genai; from google.genai import types; import api.index"
