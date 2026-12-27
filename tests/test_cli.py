@@ -1,0 +1,160 @@
+import io
+import json
+import os
+import stat
+import sys
+
+import pytest
+
+from nightshade import cli, commitment, detect
+from nightshade.cli import main
+
+KEY = "a-long-enough-test-key-1"
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("NIGHTSHADE_KEY", KEY)
+    limit = sys.getrecursionlimit()
+    yield
+    sys.setrecursionlimit(limit)
+
+
+@pytest.fixture
+def tree(tmp_path):
+    with open("samples/demo.py", encoding="utf-8") as fh:
+        demo = fh.read()
+    root = tmp_path / "src"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "demo.py").write_text(demo, encoding="utf-8")
+    (root / "latin.py").write_bytes(
+        b"# -*- coding: latin-1 -*-\r\ns = '\xe9'\r\nx = []\r\ny = {}\r\n"
+    )
+    (root / "py2.py").write_text("print 'hello'\n")
+    (root / "notes.txt").write_text("x = []\n")
+    (root / ".venv").mkdir()
+    (root / ".venv" / "dep.py").write_text("x = []\n")
+    (root / "env").mkdir()
+    (root / "env" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (root / "env" / "dep.py").write_text("x = []\n")
+    (root / "venv").mkdir()  # an ordinary package that happens to have this name
+    (root / "venv" / "mod.py").write_text("x = []\n")
+    return root
+
+
+def fails(capsys, *argv):
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 2
+    return capsys.readouterr().err
+
+
+def test_embed_to_directory_then_detect(tree, tmp_path, capsys):
+    before = {p: p.read_bytes() for p in tree.rglob("*") if p.is_file()}
+    out = tmp_path / "marked"
+    assert main(["embed", str(tree), "--out", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert "py2.py" in captured.err
+    assert commitment(KEY) in captured.out
+    assert {p: p.read_bytes() for p in before} == before
+    assert (out / "py2.py").read_bytes() == before[tree / "py2.py"]  # tree stays complete
+    assert not (out / ".venv").exists()
+    assert not (out / "env").exists()
+    assert (out / "venv" / "mod.py").exists()
+    latin = (out / "latin.py").read_bytes()
+    assert b"\xe9" in latin
+    assert latin.count(b"\r\n") == 4
+
+    assert main(["detect", str(out), "--exit-code"]) == 0
+    assert "watermark present" in capsys.readouterr().out
+    assert main(["detect", str(tree), "--exit-code"]) == 1
+    assert main(["detect", str(out), "--key", "some-other-key", "--exit-code"]) == 1
+
+
+def test_embed_in_place_keeps_mode_and_links(tree, capsys):
+    script = tree / "pkg" / "demo.py"
+    script.chmod(0o755)
+    link = tree / "link.py"
+    link.symlink_to(script)
+    assert main(["embed", str(link)]) == 0
+    assert link.is_symlink()
+    assert stat.S_IMODE(script.stat().st_mode) == 0o755
+    assert detect(script.read_text(encoding="utf-8"), KEY)["detected"]
+    assert not [p for p in tree.rglob("*") if p.name.startswith(".nightshade-")]
+
+
+def test_dry_run_and_json(tree, tmp_path, capsys):
+    before = {p: p.read_bytes() for p in tree.rglob("*") if p.is_file()}
+    argv = ["embed", str(tree), "--dry-run", "--json", "--out", str(tmp_path / "o")]
+    assert main(argv) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["n_set"] > 25
+    assert report["commitment"] == commitment(KEY)
+    assert [f["file"] for f in report["files"] if "error" in f] == [str(tree / "py2.py")]
+    assert {p: p.read_bytes() for p in before} == before
+    assert not (tmp_path / "o").exists()
+
+    assert main(["detect", str(tree), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["detected"] is False
+    assert [s["file"] for s in report["skipped"]] == [str(tree / "py2.py")]
+
+
+def test_output_inside_the_source_tree_is_not_read_back(tree, capsys):
+    out = tree / "marked"
+    for _ in range(2):
+        assert main(["embed", str(tree), "--out", str(out)]) == 0
+    assert not (out / "marked").exists()
+
+
+def test_exclude(tree, capsys):
+    assert main(["detect", str(tree), "-v", "--exclude", "pkg", "--exclude", "py2.py"]) == 0
+    out = capsys.readouterr().out
+    assert "latin.py" in out
+    assert "demo.py" not in out
+
+
+def test_undecodable_file_is_left_alone(tree, capsys):
+    bad = tree / "bad.py"
+    bad.write_bytes(b"x = []\ns = '\xff\xfe'\n")
+    assert main(["embed", str(tree)]) == 0
+    assert bad.read_bytes() == b"x = []\ns = '\xff\xfe'\n"
+    assert "bad.py" in capsys.readouterr().err
+    assert main(["embed", str(bad)]) == 2  # nothing at all was marked
+
+
+def test_key_sources(tree, tmp_path, capsys, monkeypatch):
+    key_file = tmp_path / "my.key"
+    key_file.write_text(KEY + "\n")
+    monkeypatch.delenv("NIGHTSHADE_KEY")
+    assert main(["commit", "--key-file", str(key_file)]) == 0
+    assert capsys.readouterr().out.strip() == commitment(KEY)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(KEY))
+    assert main(["commit", "--key-file", "-"]) == 0
+    assert capsys.readouterr().out.strip() == commitment(KEY)
+    assert "no key" in fails(capsys, "detect", str(tree))
+    assert "key file" in fails(capsys, "detect", str(tree), "--key-file", str(tmp_path / "none"))
+    assert "longer than 64" in fails(capsys, "embed", str(tree), "--key", "x" * 65)
+
+
+def test_weak_key_warning(capsys):
+    assert main(["commit", "--key", "hunter2"]) == 0
+    assert "short enough to guess" in capsys.readouterr().err
+    assert main(["keygen"]) == 0
+    key = capsys.readouterr().out.strip()
+    assert main(["commit", "--key", key]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_usage_errors(tmp_path, capsys):
+    assert "no such file" in fails(capsys, "detect", str(tmp_path / "missing"))
+    assert "no Python files" in fails(capsys, "embed", str(tmp_path))
+    assert "required" in fails(capsys)
+
+
+def test_module_entry_point():
+    assert os.path.exists("nightshade/__main__.py")
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    assert cli.__version__

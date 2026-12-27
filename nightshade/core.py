@@ -1,25 +1,29 @@
 """Nightshade-Py core: keyed, semantics-preserving provenance watermarks for Python.
 
-A *site* is a place where Python offers two spellings that compile to the same
-program, for example ``[]`` and ``list()``, or ``return`` and ``return None``.
-Each site carries one bit. A secret key chooses the bit for every site through
-HMAC-SHA256. The marked file runs exactly like the original. Anyone holding the
-key can later count how many sites agree with it and get a binomial p-value.
+A *site* is a place where Python offers two spellings of the same program, for
+example ``[]`` and ``list()``, or ``return`` and ``return None``. Each site
+carries one bit. A secret key chooses the bit for every site through
+HMAC-SHA256. The marked file behaves like the original. Anyone holding the key
+can later count how many sites agree with it and get a binomial p-value.
 
 All bits live in the AST, so formatters (black, ruff format, autopep8, isort),
 comment stripping and identifier renaming cannot remove them.
 
-Every site kind is chosen to be exactly equivalent in CPython. After each edit
-the AST is checked against the original's canonical form.
+This module finds sites and computes the canonical form used to prove that an
+edit kept the program the same. It never executes or modifies code.
+
+Site ids are a storage format: a mark can only be found again if the ids come
+out the same years later, on another Python version. ``tests/test_format.py``
+pins them.
 """
+
 from __future__ import annotations
 
 import ast
-import copy
 import hashlib
 import hmac
-import math
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 
 TERMINATORS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 S3_MAX_REST = 3  # keep the early-return rewrite short so the code stays natural
@@ -34,13 +38,30 @@ KIND_NAMES = {
     "S8": "[] / {} vs list() / dict()",
 }
 
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_NAMED_NODES = tuple(  # nodes that bind a name held in .name as a plain string
+    getattr(ast, n)
+    for n in ("MatchAs", "MatchStar", "TypeVar", "ParamSpec", "TypeVarTuple")
+    if hasattr(ast, n)
+)
+_TYPE_ALIAS: tuple[type, ...] = (ast.TypeAlias,) if hasattr(ast, "TypeAlias") else ()
+
+# Calls whose arguments static tools require to be written as literals.
+_LITERAL_ARG_CALLS = frozenset(
+    {"namedtuple", "NamedTuple", "TypedDict", "Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
+)
+
 
 # --------------------------------------------------------------------------- #
-# helpers
+# predicates on tests and blocks
 # --------------------------------------------------------------------------- #
+def _is_not(test: ast.expr) -> bool:
+    return isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not)
+
+
 def _is_neg(test: ast.expr) -> bool:
     """A test counts as negated if it is `not x`, `a not in b` or `a is not b`."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+    if _is_not(test):
         return True
     if isinstance(test, ast.Compare) and len(test.ops) == 1:
         return isinstance(test.ops[0], (ast.NotIn, ast.IsNot))
@@ -54,20 +75,6 @@ def _neg_ok(test: ast.expr) -> bool:
     return True
 
 
-def _strip_neg(test: ast.expr) -> ast.expr:
-    """Return the test with its negation removed (AST level, on a copy)."""
-    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        return copy.deepcopy(test.operand)
-    if isinstance(test, ast.Compare) and len(test.ops) == 1:
-        t = copy.deepcopy(test)
-        if isinstance(t.ops[0], ast.NotIn):
-            t.ops = [ast.In()]
-        elif isinstance(t.ops[0], ast.IsNot):
-            t.ops = [ast.Is()]
-        return t
-    return copy.deepcopy(test)
-
-
 def _is_pass_or_ellipsis(st: ast.stmt) -> bool:
     return isinstance(st, ast.Pass) or (
         isinstance(st, ast.Expr)
@@ -76,154 +83,12 @@ def _is_pass_or_ellipsis(st: ast.stmt) -> bool:
     )
 
 
-def _sole_pass(block) -> bool:
+def _sole_pass(block: Sequence[ast.stmt]) -> bool:
     return len(block) == 1 and _is_pass_or_ellipsis(block[0])
 
 
-def bound_names(tree: ast.AST):
-    """Every name bound anywhere in the module, plus a star-import flag."""
-    names, star = set(), False
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
-            names.add(n.id)
-        elif isinstance(n, ast.arg):
-            names.add(n.arg)
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(n.name)
-        elif isinstance(n, (ast.Import, ast.ImportFrom)):
-            for a in n.names:
-                if a.name == "*":
-                    star = True
-                else:
-                    names.add((a.asname or a.name).split(".")[0])
-        elif isinstance(n, (ast.Global, ast.Nonlocal)):
-            names.update(n.names)
-        elif isinstance(n, ast.ExceptHandler) and n.name:
-            names.add(n.name)
-        elif hasattr(ast, "MatchAs") and isinstance(n, (ast.MatchAs, ast.MatchStar)) and n.name:
-            names.add(n.name)
-        elif hasattr(ast, "MatchMapping") and isinstance(n, ast.MatchMapping) and n.rest:
-            names.add(n.rest)
-    return names, star
-
-
-class _Info:
-    def __init__(self, tree):
-        self.bound, self.star = bound_names(tree)
-
-    def builtin_ok(self, name: str) -> bool:
-        return not self.star and name not in self.bound
-
-
-# --------------------------------------------------------------------------- #
-# expression-level canonicaliser (used for shapes and for the equivalence proof)
-# --------------------------------------------------------------------------- #
-def _ifexp_ok(n: ast.IfExp) -> bool:
-    bad = (ast.IfExp, ast.Lambda, ast.NamedExpr)
-    return _neg_ok(n.test) and not isinstance(n.body, bad) and not isinstance(n.orelse, bad)
-
-
-def _s8_kind(n: ast.AST, info: _Info):
-    """'list'/'dict' if n is an S8 site, with its current bit, else None."""
-    if isinstance(n, ast.List) and not n.elts and isinstance(n.ctx, ast.Load) and info.builtin_ok("list"):
-        return "list", 0
-    if isinstance(n, ast.Dict) and not n.keys and info.builtin_ok("dict"):
-        return "dict", 0
-    if (
-        isinstance(n, ast.Call)
-        and isinstance(n.func, ast.Name)
-        and n.func.id in ("list", "dict")
-        and not n.args
-        and not n.keywords
-        and info.builtin_ok(n.func.id)
-    ):
-        return n.func.id, 1
-    return None
-
-
-def _s4_ok(n) -> bool:
-    return isinstance(n, (ast.List, ast.Tuple)) and n.elts and isinstance(n.ctx, ast.Load)
-
-
-class _ExprCanon(ast.NodeTransformer):
-    """Rewrite every expression-level site into its bit-0 spelling."""
-
-    def __init__(self, info: _Info, anonymize: bool = False):
-        self.info, self.anon = info, anonymize
-
-    def visit_IfExp(self, n):
-        self.generic_visit(n)
-        if _ifexp_ok(n) and _is_neg(n.test):
-            return ast.IfExp(test=_strip_neg(n.test), body=n.orelse, orelse=n.body)
-        return n
-
-    def visit_Call(self, n):
-        self.generic_visit(n)
-        k = _s8_kind(n, self.info)
-        if k and k[1] == 1:
-            return ast.List(elts=[], ctx=ast.Load()) if k[0] == "list" else ast.Dict(keys=[], values=[])
-        return n
-
-    def _tuple_to_list(self, n):
-        if _s4_ok(n) and isinstance(n, ast.Tuple):
-            return ast.List(elts=n.elts, ctx=ast.Load())
-        return n
-
-    def visit_For(self, n):
-        self.generic_visit(n)
-        n.iter = self._tuple_to_list(n.iter)
-        return n
-
-    visit_AsyncFor = visit_For
-
-    def visit_comprehension(self, n):
-        self.generic_visit(n)
-        n.iter = self._tuple_to_list(n.iter)
-        return n
-
-    def visit_Compare(self, n):
-        self.generic_visit(n)
-        if len(n.ops) == 1 and isinstance(n.ops[0], (ast.In, ast.NotIn)):
-            n.comparators = [self._tuple_to_list(n.comparators[0])]
-        return n
-
-    def visit_Name(self, n):
-        if self.anon:
-            return ast.Name(id="_", ctx=n.ctx)
-        return n
-
-    def visit_arg(self, n):
-        self.generic_visit(n)
-        if self.anon:
-            n.arg = "_"
-        return n
-
-
-def _shape(node: ast.AST, info: _Info) -> str:
-    """Rename-proof, flip-proof fingerprint of an expression."""
-    c = _ExprCanon(info, anonymize=True).visit(copy.deepcopy(node))
-    d = ast.dump(c, annotate_fields=False, include_attributes=False)
-    return hashlib.sha256(d.encode()).hexdigest()[:12]
-
-
-# --------------------------------------------------------------------------- #
-# site discovery, walked in canonical order so that flips never reorder sites
-# --------------------------------------------------------------------------- #
-@dataclass
-class Site:
-    kind: str
-    node: ast.AST
-    bit: int
-    shape: str
-    block: list | None = None
-    index: int = -1
-    sid: str = ""
-    target: int = -1
-    extra: dict = field(default_factory=dict)
-
-    @property
-    def line(self) -> int:
-        return getattr(self.node, "lineno", 0)
+def _is_none(e: ast.expr | None) -> bool:
+    return isinstance(e, ast.Constant) and e.value is None
 
 
 def _s1_ok(st: ast.If) -> bool:
@@ -239,123 +104,462 @@ def _s1_ok(st: ast.If) -> bool:
     return _neg_ok(st.test)
 
 
-def _s3_ok(st: ast.If, block, i) -> bool:
+def _s3_ok(st: ast.If, block: Sequence[ast.stmt], i: int) -> bool:
     if not isinstance(st.body[-1], TERMINATORS):
         return False
     if st.orelse:  # else-form: must be last in its block
-        rest = st.orelse
         if i != len(block) - 1:
             return False
-    else:  # flat form: the following siblings would become the else block
-        rest = block[i + 1 :]
-        if not rest:
-            return False
-    return len(rest) <= S3_MAX_REST and not _sole_pass(rest)
+        return len(st.orelse) <= S3_MAX_REST and not _sole_pass(st.orelse)
+    # flat form: the following siblings would become the else block
+    n_rest = len(block) - i - 1
+    if not 0 < n_rest <= S3_MAX_REST:
+        return False
+    return not (n_rest == 1 and _is_pass_or_ellipsis(block[-1]))
+
+
+def _s4_ok(n: ast.expr) -> bool:
+    return isinstance(n, (ast.List, ast.Tuple)) and bool(n.elts) and isinstance(n.ctx, ast.Load)
+
+
+def _ifexp_ok(n: ast.IfExp) -> bool:
+    bad = (ast.IfExp, ast.Lambda, ast.NamedExpr)
+    return _neg_ok(n.test) and not isinstance(n.body, bad) and not isinstance(n.orelse, bad)
+
+
+def _is_block(value: object) -> bool:
+    return isinstance(value, list) and bool(value) and isinstance(value[0], ast.stmt)
+
+
+# --------------------------------------------------------------------------- #
+# module facts
+# --------------------------------------------------------------------------- #
+def bound_names(tree: ast.AST) -> tuple[set[str], bool]:
+    """Every name bound anywhere in the module, plus a star-import flag."""
+    names: set[str] = set()
+    star = False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            names.add(n.id)
+        elif isinstance(n, ast.arg):
+            names.add(n.arg)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(n.name)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                if a.name == "*":
+                    star = True
+                else:
+                    names.add((a.asname or a.name).split(".")[0])
+        elif isinstance(n, (ast.Global, ast.Nonlocal)):
+            names.update(n.names)
+        elif isinstance(n, (ast.ExceptHandler, *_NAMED_NODES)):
+            if name := getattr(n, "name", None):
+                names.add(name)
+        elif isinstance(n, ast.MatchMapping) and n.rest:
+            names.add(n.rest)
+    return names, star
+
+
+class Bindings:
+    """Which builtins a module leaves alone."""
+
+    def __init__(self, tree: ast.AST):
+        self.bound, self.star = bound_names(tree)
+
+    def builtin_ok(self, name: str) -> bool:
+        return not self.star and name not in self.bound
+
+
+def _s8_kind(n: ast.AST, info: Bindings) -> tuple[str, int] | None:
+    """('list' | 'dict', current bit) if n is an empty-container site, else None."""
+    if isinstance(n, ast.List):
+        if not n.elts and isinstance(n.ctx, ast.Load) and info.builtin_ok("list"):
+            return "list", 0
+    elif isinstance(n, ast.Dict):
+        if not n.keys and info.builtin_ok("dict"):
+            return "dict", 0
+    elif (
+        isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id in ("list", "dict")
+        and not n.args
+        and not n.keywords
+        and info.builtin_ok(n.func.id)
+    ):
+        return n.func.id, 1
+    return None
+
+
+def _promises_value(fn: ast.AST) -> bool:
+    """True for a function annotated to return something other than None."""
+    returns = getattr(fn, "returns", None)
+    return returns is not None and not _is_none(returns)
+
+
+def _is_async_generator(fn: ast.AST) -> bool:
+    """True if fn is `async def` with a yield of its own (not a nested function's)."""
+    if not isinstance(fn, ast.AsyncFunctionDef):
+        return False
+    todo: list[ast.AST] = list(fn.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.Yield, ast.YieldFrom)):
+            return True
+        if not isinstance(n, (*_FUNCTIONS, ast.Lambda, ast.ClassDef)):
+            todo.extend(ast.iter_child_nodes(n))
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# canonical text of a tree
+# --------------------------------------------------------------------------- #
+class _Canon:
+    """Render a tree as text with every site in its bit-0 spelling.
+
+    With ``anonymize`` every identifier becomes ``_``: that is the "shape" used
+    in site ids. The text follows Python 3.12's ``ast.dump(annotate_fields=False)``
+    on purpose and is produced here rather than by ``ast.dump`` because that
+    function's output changed in 3.13, which would change every id.
+
+    """
+
+    def __init__(self, info: Bindings, anonymize: bool = False):
+        self.info = info
+        self.anon = anonymize
+        # Sites nest inside each other's tests, so their shapes share work. The
+        # collector clears this after each outermost test to bound its size.
+        self.cache: dict[int, str] = {}
+
+    _REUSED = (ast.IfExp, ast.Compare, ast.UnaryOp, ast.List, ast.Tuple)
+
+    # generic rendering ----------------------------------------------------
+    def _value(self, v: object) -> str:
+        if isinstance(v, ast.AST):
+            return self.node(v)
+        if isinstance(v, list):
+            if _is_block(v):
+                return f"[{', '.join(self.block(v))}]"
+            return f"[{', '.join([self._value(x) for x in v])}]"
+        try:
+            return repr(v)
+        except ValueError:  # an int literal beyond Python's decimal digit limit
+            return hex(v) if isinstance(v, int) else f"<{type(v).__name__}>"
+
+    def _fields(self, n: ast.AST, **override: str) -> str:
+        cls = type(n)
+        parts: list[str] = []
+        named = False
+        for name in n._fields:
+            text = override.get(name)
+            if text is None:
+                v = getattr(n, name, None)
+                if v is None and getattr(cls, name, ...) is None:
+                    named = True  # an omitted optional field: the rest are named
+                    continue
+                text = self._value(v)
+            parts.append(f"{name}={text}" if named else text)
+        return f"{cls.__name__}({', '.join(parts)})"
+
+    def node(self, n: ast.AST) -> str:
+        if not (self.anon and isinstance(n, self._REUSED)):
+            return self._render(n)
+        cached = self.cache.get(id(n))
+        if cached is None:
+            cached = self.cache[id(n)] = self._render(n)
+        return cached
+
+    # expressions ----------------------------------------------------------
+    def _render(self, n: ast.AST) -> str:
+        if isinstance(n, ast.Name):
+            name = "_" if self.anon else n.id
+            return f"Name({name!r}, {type(n.ctx).__name__}())"
+        if isinstance(n, ast.Constant):
+            return f"Constant({self._value(n.value)})"  # u"" is "": formatters drop the prefix
+        if isinstance(n, ast.arg) and self.anon:
+            return self._fields(n, arg="'_'")
+        if isinstance(n, ast.IfExp) and _ifexp_ok(n) and _is_neg(n.test):
+            return f"IfExp({self.positive(n.test)}, {self.node(n.orelse)}, {self.node(n.body)})"
+        if isinstance(n, ast.Compare) and _is_membership(n):
+            return self._fields(n, comparators=f"[{self._as_list(n.comparators[0])}]")
+        if isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            return self._fields(n, iter=self._as_list(n.iter))
+        if isinstance(n, ast.Return) and _is_none(n.value):
+            return "Return()"
+        if isinstance(n, ast.Call) and not self.anon:
+            # Shapes skip this rewrite, so an empty container inside a test is
+            # part of its shape and is never flipped (see SiteCollector).
+            kind = _s8_kind(n, self.info)
+            if kind:
+                return "List([], Load())" if kind[0] == "list" else "Dict([], [])"
+        return self._fields(n)
+
+    def _as_list(self, e: ast.expr) -> str:
+        """An iterable or `in` operand, with a tuple literal shown as a list."""
+        if isinstance(e, ast.Tuple) and _s4_ok(e):
+            return f"List({self._value(e.elts)}, Load())"
+        return self.node(e)
+
+    def positive(self, test: ast.expr) -> str:
+        """The test with its negation removed."""
+        if isinstance(test, ast.UnaryOp) and _is_not(test):
+            return self.node(test.operand)
+        if isinstance(test, ast.Compare) and len(test.ops) == 1:
+            left, right = self.node(test.left), test.comparators[0]
+            if isinstance(test.ops[0], ast.NotIn):
+                return f"Compare({left}, [In()], [{self._as_list(right)}])"
+            if isinstance(test.ops[0], ast.IsNot):
+                return f"Compare({left}, [Is()], [{self.node(right)}])"
+        return self.node(test)
+
+    # statements -----------------------------------------------------------
+    def block(self, stmts: Sequence[ast.stmt]) -> list[str]:
+        if _sole_pass(stmts):
+            return ["Pass()"]
+        out: list[str] = []
+        pending = list(stmts)
+        i = 0
+        while i < len(pending):
+            st = pending[i]
+            if isinstance(st, ast.If):
+                if _s1_ok(st) and _is_neg(st.test):
+                    body, orelse = self.block(st.orelse), self.block(st.body)
+                    out.append(
+                        f"If({self.positive(st.test)}, [{', '.join(body)}], [{', '.join(orelse)}])"
+                    )
+                elif st.orelse and _s3_ok(st, pending, i):
+                    pending.extend(st.orelse)
+                    out.append(self._fields(st, orelse="[]"))
+                else:
+                    out.append(self._fields(st))
+            else:
+                out.append(self.node(st))
+            i += 1
+        return out
+
+
+def _is_membership(n: ast.Compare) -> bool:
+    return len(n.ops) == 1 and isinstance(n.ops[0], (ast.In, ast.NotIn))
+
+
+def canonical_dump(tree: ast.AST, info: Bindings | None = None) -> str:
+    """The program with every site set to bit 0, as text.
+
+    Two sources with the same canonical text differ only in Nightshade's
+    behaviour-preserving spellings. ``info`` is only needed for a fragment,
+    whose own text does not show what the rest of the module binds.
+    """
+    return _Canon(info or Bindings(tree)).node(tree)
+
+
+# --------------------------------------------------------------------------- #
+# site discovery, walked in canonical order so that flips never reorder sites
+# --------------------------------------------------------------------------- #
+@dataclass
+class Site:
+    kind: str
+    node: ast.AST
+    bit: int
+    shape: str
+    block: Sequence[ast.stmt] | None = None
+    index: int = -1
+    inert: str = ""  # why this site is never rewritten; inert sites are not scored
+    sid: str = ""
+    target: int = -1
+
+    @property
+    def line(self) -> int:
+        return getattr(self.node, "lineno", 0)
 
 
 class SiteCollector:
-    def __init__(self, tree: ast.AST):
+    """Walk a module and list its sites.
+
+    Some sites are *inert*: rewriting them would break the program, upset type
+    checkers, or change the id of another site. They still take part in
+    numbering, so ids do not depend on which sites are inert, but they are
+    neither rewritten nor scored. Inertness depends only on the program, never
+    on the key or on the current spelling, so it does not bias the statistics.
+    """
+
+    def __init__(self, tree: ast.AST, info: Bindings | None = None):
         self.tree = tree
-        self.info = _Info(tree)
+        self.info = info or Bindings(tree)
+        self.shapes = _Canon(self.info, anonymize=True)
         self.sites: list[Site] = []
+        self._typing = 0  # inside an annotation, subscript or literal-only call
+        self._frozen = 0  # inside an expression whose shape is part of a site id
+        self._return_inert = ""  # why `return` / `return None` is fixed in this function
 
     def run(self) -> list[Site]:
-        self.visit_block(self.tree.body, self.tree)
+        self.visit_block(getattr(self.tree, "body", []), self.tree)
         return self.sites
 
+    def _enter_shape(self, really: bool = True) -> None:
+        self._frozen += really
+
+    def _leave_shape(self, really: bool = True) -> None:
+        self._frozen -= really
+        if not self._frozen:
+            self.shapes.cache.clear()
+
+    def _hash(self, text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+
     # blocks ---------------------------------------------------------------
-    def visit_block(self, block, parent):
+    def visit_block(self, block: Sequence[ast.stmt], parent: ast.AST) -> None:
         if _sole_pass(block):
             st = block[0]
+            inert = "stub body of a typed function" if _promises_value(parent) else ""
             self.sites.append(
-                Site("S6", st, int(isinstance(st, ast.Expr)), type(parent).__name__)
+                Site("S6", st, int(isinstance(st, ast.Expr)), type(parent).__name__, inert=inert)
             )
         for i, st in enumerate(block):
             self.visit_stmt(st, block, i)
 
-    def visit_stmt(self, st, block, i):
+    def visit_stmt(self, st: ast.stmt, block: Sequence[ast.stmt], i: int) -> None:
         if isinstance(st, ast.If):
-            s1, s3 = _s1_ok(st), _s3_ok(st, block, i)
-            if s1:
-                self.sites.append(
-                    Site("S1", st, int(_is_neg(st.test)), _shape(_strip_neg(st.test), self.info))
-                )
-            if s3:
-                self.sites.append(
-                    Site(
-                        "S3",
-                        st,
-                        int(bool(st.orelse)),
-                        _shape(st.test, self.info) + type(st.body[-1]).__name__,
-                        block,
-                        i,
-                    )
-                )
-            self.visit_expr(st.test, st)
-            parts = [st.orelse, st.body] if (s1 and _is_neg(st.test)) else [st.body, st.orelse]
-            for b in parts:
-                if b:
-                    self.visit_block(b, st)
+            self._visit_if(st, block, i)
             return
-        if isinstance(st, ast.Return):
-            if st.value is None or (
-                isinstance(st.value, ast.Constant) and st.value.value is None
-            ):
-                self.sites.append(Site("S7", st, int(st.value is not None), "ret"))
-                return
+        if isinstance(st, ast.Return) and (st.value is None or _is_none(st.value)):
+            bit = int(st.value is not None)
+            self.sites.append(Site("S7", st, bit, "ret", inert=self._return_inert))
+            return
         if isinstance(st, (ast.For, ast.AsyncFor)) and _s4_ok(st.iter):
             self._s4(st.iter, "for")
+        if isinstance(st, _FUNCTIONS):
+            outer = self._return_inert
+            if _is_async_generator(st):
+                self._return_inert = "a value is not allowed in an async generator"
+            elif _promises_value(st):
+                self._return_inert = "type checkers want an explicit None here"
+            else:
+                self._return_inert = ""
+            self.visit_children(st)
+            self._return_inert = outer
+            return
+        if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and _assigns_dunder(st):
+            self._typing += 1  # static tools read __all__, __slots__, ... as literals
+            self.visit_children(st)
+            self._typing -= 1
+            return
         self.visit_children(st)
 
-    def visit_children(self, node):
-        for _, value in ast.iter_fields(node):
-            if isinstance(value, list):
-                if value and isinstance(value[0], ast.stmt):
-                    self.visit_block(value, node)
-                else:
-                    for v in value:
-                        if isinstance(v, ast.AST):
-                            self.visit_any(v, node)
+    def _visit_if(self, st: ast.If, block: Sequence[ast.stmt], i: int) -> None:
+        s1, s3 = _s1_ok(st), _s3_ok(st, block, i)
+        neg = _is_neg(st.test)
+        if s1:
+            self.sites.append(Site("S1", st, int(neg), self._hash(self.shapes.positive(st.test))))
+        if s3:
+            shape = self._hash(self.shapes.node(st.test)) + type(st.body[-1]).__name__
+            self.sites.append(Site("S3", st, int(bool(st.orelse)), shape, block, i))
+        self._enter_shape(s1 or s3)
+        self.visit_expr(st.test, st)
+        self._leave_shape(s1 or s3)
+        for b in [st.orelse, st.body] if (s1 and neg) else [st.body, st.orelse]:
+            if b:
+                self.visit_block(b, st)
+
+    def visit_children(self, node: ast.AST) -> None:
+        for name, value in ast.iter_fields(node):
+            typing = name in ("annotation", "returns", "type_params") or isinstance(
+                node, _TYPE_ALIAS
+            )
+            self._typing += typing
+            if _is_block(value):
+                self.visit_block(value, node)
+            elif isinstance(value, list):
+                for v in value:
+                    if isinstance(v, ast.AST):
+                        self.visit_any(v, node)
             elif isinstance(value, ast.AST):
                 self.visit_any(value, node)
+            self._typing -= typing
 
-    def visit_any(self, v, parent):
+    def visit_any(self, v: ast.AST, parent: ast.AST) -> None:
         if isinstance(v, ast.expr):
             self.visit_expr(v, parent)
-        elif isinstance(v, ast.comprehension):
-            if _s4_ok(v.iter):
-                self._s4(v.iter, "comp")
-            self.visit_children(v)
-        else:  # excepthandler, match_case, withitem, arguments, keyword, ...
-            self.visit_children(v)
+            return
+        if isinstance(v, ast.comprehension) and _s4_ok(v.iter):
+            self._s4(v.iter, "comp")
+        self.visit_children(v)  # excepthandler, match_case, withitem, arguments, keyword, ...
 
     # expressions ----------------------------------------------------------
-    def _s4(self, n, ctx):
+    def _s4(self, n: ast.expr, ctx: str) -> None:
+        assert isinstance(n, (ast.List, ast.Tuple))
+        inert = "inside a type expression" if self._typing else ""
+        if any(_s8_kind(e, self.info) for e in n.elts):
+            inert = inert or "holds an empty container"  # whose id names this node's type
+        text = f"Tuple({self.shapes._value(n.elts)}, Load())"
         self.sites.append(
-            Site("S4", n, int(isinstance(n, ast.Tuple)), ctx + _shape(ast.Tuple(elts=n.elts, ctx=ast.Load()), self.info))
+            Site("S4", n, int(isinstance(n, ast.Tuple)), ctx + self._hash(text), inert=inert)
         )
 
-    def visit_expr(self, e, parent):
-        k = _s8_kind(e, self.info)
-        if k:
-            self.sites.append(Site("S8", e, k[1], k[0] + type(parent).__name__))
-            if k[1] == 1:
+    def visit_expr(self, e: ast.expr, parent: ast.AST) -> None:
+        s8 = _s8_kind(e, self.info)
+        if s8:
+            inert = ""
+            if self._typing:
+                inert = "static tools need a literal here"
+            elif self._frozen:
+                inert = "part of another site's shape"
+            self.sites.append(Site("S8", e, s8[1], s8[0] + type(parent).__name__, inert=inert))
+            if s8[1] == 1:
                 return
-        if isinstance(e, ast.Compare) and len(e.ops) == 1 and isinstance(e.ops[0], (ast.In, ast.NotIn)):
-            if _s4_ok(e.comparators[0]):
-                self._s4(e.comparators[0], "in")
+        if isinstance(e, ast.Compare) and _is_membership(e) and _s4_ok(e.comparators[0]):
+            self._s4(e.comparators[0], "in")
         if isinstance(e, ast.IfExp) and _ifexp_ok(e):
             neg = _is_neg(e.test)
-            self.sites.append(Site("S2", e, int(neg), _shape(_strip_neg(e.test), self.info)))
+            inert = "inside a type expression" if self._typing else ""
+            shape = self._hash(self.shapes.positive(e.test))
+            self.sites.append(Site("S2", e, int(neg), shape, inert=inert))
+            self._enter_shape()
             self.visit_expr(e.test, e)
-            for b in ([e.orelse, e.body] if neg else [e.body, e.orelse]):
+            self._leave_shape()
+            for b in [e.orelse, e.body] if neg else [e.body, e.orelse]:
                 self.visit_expr(b, e)
             return
+        literal_args = isinstance(e, ast.Call) and _callee(e) in _LITERAL_ARG_CALLS
+        s4_literal = self._is_s4_literal(e, parent)
         for child in ast.iter_child_nodes(e):
+            typing = literal_args or (isinstance(e, ast.Subscript) and child is e.slice)
+            self._typing += typing
+            self._enter_shape(s4_literal)
             self.visit_any(child, e)
+            self._leave_shape(s4_literal)
+            self._typing -= typing
+
+    @staticmethod
+    def _is_s4_literal(e: ast.expr, parent: ast.AST) -> bool:
+        if not _s4_ok(e):
+            return False
+        if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
+            return e is parent.iter
+        if isinstance(parent, ast.Compare):
+            return _is_membership(parent) and e is parent.comparators[0]
+        return False
+
+
+def _callee(e: ast.Call) -> str:
+    if isinstance(e.func, ast.Name):
+        return e.func.id
+    return e.func.attr if isinstance(e.func, ast.Attribute) else ""
+
+
+def _assigns_dunder(st: ast.Assign | ast.AnnAssign | ast.AugAssign) -> bool:
+    targets = st.targets if isinstance(st, ast.Assign) else [st.target]
+    return any(
+        isinstance(t, ast.Name) and t.id.startswith("__") and t.id.endswith("__") for t in targets
+    )
+
+
+def key_bit(key: bytes, sid: str) -> int:
+    """The bit the key assigns to a site id."""
+    return hmac.digest(key, sid.encode(), "sha256")[0] & 1
 
 
 def collect_sites(tree: ast.AST, key: bytes | None = None) -> list[Site]:
+    """All sites of a module, inert ones included, with ids and key bits set."""
     sites = SiteCollector(tree).run()
     seen: dict[str, int] = {}
     for s in sites:
@@ -364,63 +568,10 @@ def collect_sites(tree: ast.AST, key: bytes | None = None) -> list[Site]:
         seen[base] = occ + 1
         s.sid = f"{base}|{occ}"
         if key is not None:
-            s.target = hmac.new(key, s.sid.encode(), hashlib.sha256).digest()[0] & 1
+            s.target = key_bit(key, s.sid)
     return sites
 
 
-# --------------------------------------------------------------------------- #
-# canonical form: the program with every site set to bit 0
-# --------------------------------------------------------------------------- #
-def canonical_dump(tree: ast.AST) -> str:
-    info = _Info(tree)
-    t = copy.deepcopy(tree)
-
-    def canon_block(block):
-        if _sole_pass(block):
-            block[0] = ast.Pass()
-        i = 0
-        while i < len(block):
-            st = block[i]
-            if isinstance(st, ast.If):
-                if _s1_ok(st) and _is_neg(st.test):
-                    st.test, st.body, st.orelse = _strip_neg(st.test), st.orelse, st.body
-                if _s3_ok(st, block, i) and st.orelse:
-                    block.extend(st.orelse)
-                    st.orelse = []
-            elif isinstance(st, ast.Return) and isinstance(st.value, ast.Constant) and st.value.value is None:
-                st.value = None
-            for _, value in ast.iter_fields(st):
-                if isinstance(value, list) and value and isinstance(value[0], ast.stmt):
-                    canon_block(value)
-                elif isinstance(value, list):
-                    for v in value:
-                        if isinstance(v, (ast.excepthandler,)) or type(v).__name__ == "match_case":
-                            canon_block(v.body)
-            i += 1
-
-    canon_block(t.body)
-    t = _ExprCanon(info).visit(t)
-    return ast.dump(t, annotate_fields=False, include_attributes=False)
-
-
-# --------------------------------------------------------------------------- #
-# statistics
-# --------------------------------------------------------------------------- #
-def binom_pvalue(k: int, n: int) -> float:
-    """P(X >= k) for X ~ Binomial(n, 1/2)."""
-    if n == 0:
-        return 1.0
-    tail = sum(math.comb(n, j) for j in range(k, n + 1))
-    return tail / (2 ** n)
-
-
-def verdict(p: float, n: int) -> str:
-    if n < 8:
-        return "too few sites to decide"
-    if p < 1e-6:
-        return "watermark present (very strong evidence)"
-    if p < 1e-3:
-        return "watermark present (strong evidence)"
-    if p < 0.05:
-        return "weak evidence, inconclusive"
-    return "no evidence of this watermark"
+def active(sites: Sequence[Site]) -> Iterator[Site]:
+    """The sites that can carry a bit."""
+    return (s for s in sites if not s.inert)
