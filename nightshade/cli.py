@@ -346,7 +346,7 @@ def _parser() -> argparse.ArgumentParser:
             "--original",
             type=Path,
             metavar="PATH",
-            help="your source, marked or not: finds the mark in renamed and reworked code",
+            help="your source, marked or not: often finds the mark in renamed and reworked code",
         )
         command.add_argument(
             "--keep-order",

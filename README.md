@@ -114,7 +114,7 @@ nightshade commit --key-file my.key                         # the hash you can p
 - The key can also come from `NIGHTSHADE_KEY`, from standard input (`--key-file -`) or from `--key`, which other users of the machine can see in the process list.
 - `embed --keep-order` leaves every function where it is and marks spellings only.
 - `embed --dry-run` reports without writing. Files that cannot be parsed are left as they are and named in a warning. `--out` receives the Python files only.
-- `detect --original PATH` and `trace --original PATH` compare the code with your source, marked or not. Use it whenever you have it: it finds the mark in code that was renamed, reordered or reworked. If the copy was marked with `--keep-order`, say so here too.
+- `detect --original PATH` and `trace --original PATH` compare the code with your source, marked or not. Use it whenever you have it: it often finds the mark in code that was renamed, reordered or reworked, where detection without it fails. If the copy was marked with `--keep-order`, say so here too.
 - `detect --exit-code` exits with status 1 if the fingerprint is not detected, for use in scripts. Errors exit with status 2.
 - `--json` prints a machine-readable report, and `--exclude GLOB` leaves files out.
 

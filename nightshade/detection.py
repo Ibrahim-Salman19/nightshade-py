@@ -171,7 +171,7 @@ def detect(
 
     Pass ``original``, your own source, whenever you have it. Functions are then
     recognised by what they do, and only what stems from the original is scored.
-    That finds the mark in code that was renamed, reordered or reworked.
+    That often finds the mark in code that was renamed, reordered or reworked.
 
     Raises SyntaxError or SourceError if the code cannot be read.
     """
