@@ -15,6 +15,7 @@ from typing import Any
 
 from .core import KIND_NAMES, Site, active, collect_sites, key_bit
 from .keys import key_bytes, recipient_key
+from .matching import Original
 from .order import count_in_order, distinct, sequences
 from .stats import (
     P_WEAK,
@@ -27,7 +28,7 @@ from .stats import (
     order_pvalue,
     verdict,
 )
-from .text import TOO_DEEP, SourceError, Text, read
+from .text import TOO_DEEP, SourceError, Text, describe_error, read
 
 MAX_RECIPIENTS = 100_000
 
@@ -64,29 +65,22 @@ class Files:
     skipped: list[dict[str, str]]
 
 
-def describe_error(exc: Exception) -> str:
-    """A one-line message about unreadable source, safe to show to a user."""
-    if isinstance(exc, SyntaxError):
-        where = f" (line {exc.lineno})" if exc.lineno else ""
-        return f"SyntaxError: {exc.msg}{where}"
-    return str(exc) or type(exc).__name__
-
-
-def _analyse(code: str) -> tuple[list[Site], Findings]:
+def _analyse(code: str, original: Original | None) -> tuple[list[Site], Findings]:
     src, tree = read(code)
     try:
         sites = list(active(collect_sites(tree)))
-        return sites, Findings([(s.sid, s.bit) for s in sites], sequences(tree, Text(src, tree)))
+        order = original.sequences(tree) if original else sequences(tree, Text(src, tree))
+        return sites, Findings([(s.sid, s.bit) for s in sites], order)
     except (RecursionError, MemoryError) as exc:
         raise SourceError(TOO_DEEP) from exc
 
 
-def read_files(files: Iterable[tuple[str, str]]) -> Files:
+def read_files(files: Iterable[tuple[str, str]], original: Original | None = None) -> Files:
     """Collect the evidence in (name, code) pairs."""
     names, found, skipped = [], [], []
     for name, code in files:
         try:
-            findings = _analyse(code)[1]
+            findings = _analyse(code, original)[1]
         except (SyntaxError, ValueError) as exc:
             skipped.append({"file": name, "error": describe_error(exc)})
             continue
@@ -149,16 +143,21 @@ def _score_files(
     return {**out, "verdict": verdict(out["p"], best), "detected": detected(out["p"])}, rows
 
 
-def detect(code: str, key: str, with_control: bool = True) -> dict[str, Any]:
+def detect(
+    code: str, key: str, with_control: bool = True, original: Original | None = None
+) -> dict[str, Any]:
     """Score how strongly one file carries the fingerprint of `key`.
 
     ``k`` of ``n`` sites and ``order["in_order"]`` of ``order["pairs"]``
     neighbouring functions agree with the key. ``p`` combines both.
 
+    Functions are looked up by name. With ``original``, the source before it was
+    marked, they are recognised by what they do, so renaming does not hide them.
+
     Raises SyntaxError or SourceError if the code cannot be read.
     """
     kb = key_bytes(key)
-    sites, found = _analyse(code)
+    sites, found = _analyse(code, original)
     out = _score(kb, found)
     out |= {"verdict": verdict(out["p"], found.best_p), "detected": detected(out["p"])}
     out["sites"] = [
@@ -172,7 +171,10 @@ def detect(code: str, key: str, with_control: bool = True) -> dict[str, Any]:
 
 
 def detect_many(
-    files: Iterable[tuple[str, str]], key: str, with_control: bool = True
+    files: Iterable[tuple[str, str]],
+    key: str,
+    with_control: bool = True,
+    original: Original | None = None,
 ) -> dict[str, Any]:
     """Score a whole tree, given (name, code) pairs.
 
@@ -180,10 +182,10 @@ def detect_many(
     function id once, because the key treats the same id the same way in every
     file. ``p`` also considers the best single file, so one copied file in a
     large unrelated tree is found too, and is corrected for the number of files
-    tried.
+    tried. ``original`` works as in ``detect``.
     """
     kb = key_bytes(key)
-    evidence = read_files(files)
+    evidence = read_files(files, original)
     out, rows = _score_files(kb, evidence)
     out |= {"files": rows, "skipped": evidence.skipped}
     if with_control:
@@ -192,13 +194,17 @@ def detect_many(
 
 
 def trace(
-    files: Iterable[tuple[str, str]], master: str, recipients: Iterable[str]
+    files: Iterable[tuple[str, str]],
+    master: str,
+    recipients: Iterable[str],
+    original: Original | None = None,
 ) -> dict[str, Any]:
     """Which recipient's copy is this?
 
     Every recipient's key is tried. ``p`` is multiplied by the number of keys
     tried, so a long list does not make a false accusation more likely.
     ``matches`` holds the recipients whose copy was found, best first.
+    ``original`` works as in ``detect``.
     """
     names = list(dict.fromkeys(recipients))
     if not names:
@@ -206,7 +212,7 @@ def trace(
     if len(names) > MAX_RECIPIENTS:
         raise ValueError(f"more than {MAX_RECIPIENTS} recipients")
     keys = [key_bytes(recipient_key(master, name)) for name in names]
-    evidence = read_files(files)
+    evidence = read_files(files, original)
     rows = [
         {"recipient": name, **_score_files(key, evidence, tries=len(names))[0]}
         for name, key in zip(names, keys, strict=True)

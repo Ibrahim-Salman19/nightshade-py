@@ -24,9 +24,11 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from . import __version__
-from .detection import describe_error, detect_many, trace
+from .detection import detect_many, trace
 from .keys import commitment, generate_key, is_weak, marking_key_bytes, recipient_key
+from .matching import Original
 from .sources import python_files, read_source, write_bytes, write_source
+from .text import describe_error
 from .watermark import embed
 
 KEY_ENV = "NIGHTSHADE_KEY"
@@ -71,13 +73,13 @@ def _marking_key(args: argparse.Namespace) -> str:
     return marking
 
 
-def _files(args: argparse.Namespace, skip: Path | None = None) -> list[Path]:
+def _files(args: argparse.Namespace, root: Path, skip: Path | None = None) -> list[Path]:
     try:
-        files = python_files(args.path, args.exclude, skip)
+        files = python_files(root, args.exclude, skip)
     except OSError as exc:
         _fail(str(exc))
     if not files:
-        _fail(f"no Python files under {args.path}")
+        _fail(f"no Python files under {root}")
     return files
 
 
@@ -97,7 +99,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
     base = args.path if args.path.is_dir() else args.path.parent
     rows: list[dict[str, Any]] = []
     say = (lambda *_: None) if args.json else print
-    for f in _files(args, skip=args.out):
+    for f in _files(args, args.path, skip=args.out):
         out = args.out / f.relative_to(base) if args.out else f
         try:
             text, encoding = read_source(f)
@@ -147,13 +149,25 @@ def cmd_embed(args: argparse.Namespace) -> int:
 
 
 def _sources(
-    args: argparse.Namespace, unreadable: list[dict[str, str]]
+    args: argparse.Namespace, root: Path, unreadable: list[dict[str, str]]
 ) -> Iterator[tuple[str, str]]:
-    for f in _files(args):
+    for f in _files(args, root):
         try:
             yield str(f), read_source(f)[0]
         except (SyntaxError, ValueError, OSError) as exc:
             unreadable.append({"file": str(f), "error": describe_error(exc)})
+
+
+def _original(args: argparse.Namespace) -> Original | None:
+    if args.original is None:
+        return None
+    unreadable: list[dict[str, str]] = []
+    original = Original(_sources(args, args.original, unreadable))
+    for s in original.skipped + unreadable:
+        _warn(f"skipped {s['file']}: {s['error']}")
+    if not original.functions:
+        _fail(f"no functions to compare with under {args.original}")
+    return original
 
 
 def cmd_detect(args: argparse.Namespace) -> int:
@@ -161,13 +175,17 @@ def cmd_detect(args: argparse.Namespace) -> int:
     if args.recipient is not None:
         key = _derive(key, args.recipient)
     unreadable: list[dict[str, str]] = []
-    r = detect_many(_sources(args, unreadable), key)
+    original = _original(args)
+    r = detect_many(_sources(args, args.path, unreadable), key, original=original)
     r["skipped"] += unreadable
     if args.json:
         json.dump(r, sys.stdout, indent=2)
         print()
     else:
         _print_detection(r, args.verbose)
+        if original:
+            known = f"{r['order']['functions']} of {original.movable}"
+            print(f"original   {known} movable functions recognised")
     return EXIT_NOT_DETECTED if args.exit_code and not r["detected"] else 0
 
 
@@ -228,7 +246,8 @@ def cmd_trace(args: argparse.Namespace) -> int:
     key = _key(args)
     unreadable: list[dict[str, str]] = []
     try:
-        r = trace(_sources(args, unreadable), key, _recipients(args))
+        files = _sources(args, args.path, unreadable)
+        r = trace(files, key, _recipients(args), original=_original(args))
     except ValueError as exc:
         _fail(str(exc))
     r["skipped"] += unreadable
@@ -323,6 +342,12 @@ def _parser() -> argparse.ArgumentParser:
     t.set_defaults(fn=cmd_trace)
 
     for command in (d, t):
+        command.add_argument(
+            "--original",
+            type=Path,
+            metavar="PATH",
+            help="your unmarked source: recognises functions that were renamed",
+        )
         command.add_argument(
             "--exit-code",
             action="store_true",

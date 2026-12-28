@@ -318,10 +318,14 @@ def sequences(tree: ast.Module, text: Text) -> list[list[str]]:
     """Function ids of every region, in the order they are written."""
     out: list[list[str]] = []
     for r in find_regions(tree, text=text):
-        ids = [function_id(r.container, m.node.name) for m in r.free]
-        parts = (ids[i : i + MAX_SEQUENCE] for i in range(0, len(ids), MAX_SEQUENCE))
-        out += [p for p in parts if len(p) > 1]
+        out += pieces([function_id(r.container, m.node.name) for m in r.free])
     return out
+
+
+def pieces(ids: Sequence[str]) -> list[list[str]]:
+    """One region as sequences that the statistics can handle."""
+    parts = (list(ids[i : i + MAX_SEQUENCE]) for i in range(0, len(ids), MAX_SEQUENCE))
+    return [p for p in parts if len(p) > 1]
 
 
 def count_in_order(key: bytes, seqs: Iterable[Sequence[str]]) -> int:

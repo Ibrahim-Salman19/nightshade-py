@@ -23,6 +23,14 @@ class SourceError(ValueError):
 # --------------------------------------------------------------------------- #
 # reading source
 # --------------------------------------------------------------------------- #
+def describe_error(exc: Exception) -> str:
+    """A one-line message about unreadable source, safe to show to a user."""
+    if isinstance(exc, SyntaxError):
+        where = f" (line {exc.lineno})" if exc.lineno else ""
+        return f"SyntaxError: {exc.msg}{where}"
+    return str(exc) or type(exc).__name__
+
+
 def normalize(code: str) -> str:
     """Source as Python's tokenizer sees it: no BOM, LF endings, final newline."""
     src = code.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")

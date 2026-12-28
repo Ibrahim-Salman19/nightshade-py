@@ -4,8 +4,9 @@ Routes (query strings ignored):
   GET  /api/health   -> {"ok", "version", "gemini", "model"}
   GET  /api/sample   -> {"code"}
   POST /api/embed    {"code","key","keep_order"?}  -> embed result
-  POST /api/detect   {"code","key"}            -> detect result
-  POST /api/attack   {"code","key","attack"}   -> {"attack","attacked","detect","model"}
+  POST /api/detect   {"code","key","original"?}  -> detect result
+  POST /api/attack   {"code","key","attack","original"?}
+                                               -> {"attack","attacked","detect","model"}
 
 User code is only ever parsed, compiled and rewritten as text. It is never
 executed: no exec, no eval, no import. Code and keys are never logged or stored.
@@ -43,12 +44,14 @@ if ROOT not in sys.path:
 
 from nightshade import __version__, gemini  # noqa: E402
 from nightshade.attacks import ATTACKS  # noqa: E402
-from nightshade.detection import describe_error, detect  # noqa: E402
+from nightshade.detection import detect  # noqa: E402
+from nightshade.matching import Original  # noqa: E402
+from nightshade.text import describe_error  # noqa: E402
 from nightshade.watermark import embed  # noqa: E402
 
 MAX_CODE_BYTES = 200 * 1024
 MAX_GEMINI_BYTES = 20 * 1024
-MAX_BODY_BYTES = MAX_CODE_BYTES * 2 + 16 * 1024  # JSON escapes can double the size
+MAX_BODY_BYTES = 2 * MAX_CODE_BYTES * 2 + 16 * 1024  # two programs; JSON escapes can double them
 MAX_KEY_CHARS = 1024
 EMBED_BUDGET_S = 35.0  # stay well inside Vercel's 60 s function limit
 ATTACK_NAMES = (*ATTACKS, "gemini")
@@ -139,13 +142,31 @@ def _code_and_key(body: dict[str, Any]) -> tuple[str, str]:
     code, key = body.get("code"), body.get("key")
     if not isinstance(code, str):
         raise ApiError(400, "field 'code' (string) is required")
-    if len(code.encode("utf-8", "surrogatepass")) > MAX_CODE_BYTES:
-        raise ApiError(413, f"code is larger than {MAX_CODE_BYTES // 1024} KB")
+    _check_size(code, "code")
     if not isinstance(key, str) or not key:
         raise ApiError(400, "field 'key' (non-empty string) is required")
     if len(key) > MAX_KEY_CHARS:
         raise ApiError(400, f"the key is longer than {MAX_KEY_CHARS} characters")
     return code, key
+
+
+def _check_size(code: str, what: str) -> None:
+    if len(code.encode("utf-8", "surrogatepass")) > MAX_CODE_BYTES:
+        raise ApiError(413, f"{what} is larger than {MAX_CODE_BYTES // 1024} KB")
+
+
+def _original(body: dict[str, Any]) -> Original | None:
+    """The program before it was marked, which helps to recognise renamed functions."""
+    code = body.get("original")
+    if code is None:
+        return None
+    if not isinstance(code, str):
+        raise ApiError(400, "field 'original' must be a string")
+    _check_size(code, "the original")
+    original = Original([("original", code)])
+    if original.skipped:
+        raise ApiError(400, f"the original cannot be read: {original.skipped[0]['error']}")
+    return original
 
 
 def route_get(path: str) -> dict[str, Any]:
@@ -169,10 +190,11 @@ def route_post(path: str, body: dict[str, Any], client: str = "local") -> dict[s
                 raise ApiError(400, "field 'keep_order' must be true or false")
             return embed(code, key, time_budget=EMBED_BUDGET_S, reorder=not keep_order)
         if path == "detect":
-            return detect(code, key)
+            return detect(code, key, original=_original(body))
         attack = body.get("attack")
         if attack not in ATTACK_NAMES:
             raise ApiError(400, f"field 'attack' must be one of {', '.join(ATTACK_NAMES)}")
+        original = _original(body)
         ast.parse(code)
         attacked = code if attack == "gemini" else ATTACKS[attack](code)
     except (SyntaxError, ValueError) as exc:
@@ -182,7 +204,7 @@ def route_post(path: str, body: dict[str, Any], client: str = "local") -> dict[s
     if attack == "gemini":
         attacked, model = _gemini_rewrite(code, client)
     try:
-        result = detect(attacked, key)
+        result = detect(attacked, key, original=original)
     except (SyntaxError, ValueError) as exc:
         who = "Gemini returned code that does not parse" if model else "attacked code is unreadable"
         raise ApiError(422, f"{who}: {describe_error(exc)}", raw=attacked, model=model) from exc

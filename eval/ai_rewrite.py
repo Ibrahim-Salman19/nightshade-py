@@ -1,36 +1,64 @@
 """Does the fingerprint survive a rewrite by a language model?
 
-    python3 eval/ai_rewrite.py rewrite --url http://localhost:8080/v1 --name MODEL [--runs 2]
+    python3 eval/ai_rewrite.py rewrite --url http://localhost:8080/v1 --name MODEL
     python3 eval/ai_rewrite.py score
 
-``rewrite`` marks each source with a key of its own, asks the model to refactor
-it with the prompt the web app uses, and stores the answer under
-eval/ai_rewrites/MODEL/. Any server with an OpenAI-compatible chat endpoint will
-do, such as llama.cpp or Ollama. ``score`` reads the stored answers, so anyone
-can check the results without a model.
+``rewrite`` marks each program with a key of its own, asks the model to rewrite
+it, and stores the answer as eval/ai_rewrites/MODEL/PROGRAM.STYLE.RUN.txt. There
+are two styles. ``refactor`` is the prompt of the web app: a code-quality pass.
+``disguise`` asks for a copy that nobody can trace. Any server with an
+OpenAI-compatible chat endpoint will do, such as llama.cpp or Ollama.
+
+``score`` reads the stored answers, so anyone can check the results without a
+model. Every answer counts, except those that are not valid Python, which are
+listed.
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 import time
 import urllib.request
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from nightshade import detect, embed  # noqa: E402
+from nightshade import Original, detect, embed  # noqa: E402
 from nightshade.gemini import PROMPT, strip_fences  # noqa: E402
 
 OUT = ROOT / "eval" / "ai_rewrites"
-SOURCES = ("samples/demo.py", "eval/samples/orders.py", "eval/samples/logstats.py")
+PROGRAMS = {
+    "demo": ROOT / "samples/demo.py",
+    "orders": ROOT / "eval/samples/orders.py",
+    "logstats": ROOT / "eval/samples/logstats.py",
+}
+DISGUISE = """Rewrite the Python program below so that nobody can tell it was derived from this
+version. Give the functions, classes, parameters and variables new names, restructure
+the code inside the functions, and reword the comments and docstrings. Change as much as
+you can, but the program must still do exactly the same thing and print the same output.
+
+Return ONLY the complete new program in a single ```python code block,
+with no explanation before or after it.
+
+```python
+{code}
+```
+"""
+STYLES = {"refactor": PROMPT, "disguise": DISGUISE}
 
 
-def key_for(source: str, run: int) -> str:
-    return f"ai-rewrite-{Path(source).stem}-{run}"
+def key_for(program: str, run: int) -> str:
+    return f"ai-rewrite-{program}-{run}"
+
+
+def marked_copy(program: str, run: int) -> str:
+    source = PROGRAMS[program].read_text(encoding="utf-8")
+    return str(embed(source, key_for(program, run))["marked"])
 
 
 def ask(url: str, model: str, prompt: str, seed: int) -> str:
@@ -69,41 +97,63 @@ def rewrite(args: argparse.Namespace) -> None:
     folder = OUT / args.name
     folder.mkdir(parents=True, exist_ok=True)
     for run in range(args.runs):
-        for source in SOURCES:
-            target = folder / f"{Path(source).stem}.{run}.txt"
-            if target.exists():
-                continue
-            marked = embed((ROOT / source).read_text(encoding="utf-8"), key_for(source, run))
-            start = time.monotonic()
-            try:
-                answer = ask(args.url, args.name, PROMPT.format(code=marked["marked"]), run)
-            except RuntimeError as exc:
-                print(f"{target.relative_to(ROOT)}: {exc}", flush=True)
-                continue
-            target.write_text(strip_fences(answer), encoding="utf-8")
-            print(f"{target.relative_to(ROOT)}: {time.monotonic() - start:.0f} s", flush=True)
+        for style in args.style or STYLES:
+            for program in PROGRAMS:
+                target = folder / f"{program}.{style}.{run}.txt"
+                if target.exists():
+                    continue
+                start = time.monotonic()
+                prompt = STYLES[style].format(code=marked_copy(program, run))
+                try:
+                    answer = strip_fences(ask(args.url, args.name, prompt, run))
+                except RuntimeError as exc:
+                    print(f"{target.relative_to(ROOT)}: {exc}", flush=True)
+                    continue
+                target.write_text(answer, encoding="utf-8")
+                print(f"{target.relative_to(ROOT)}: {time.monotonic() - start:.0f} s", flush=True)
     score(args)
 
 
 def score(_: argparse.Namespace) -> None:
-    print(f"{'model':28} {'source':12} {'sites':>7} {'p':>8} {'order':>7} {'p':>8} {'both':>8}")
-    found = total = 0
+    """``order`` looks functions up by name; ``order*`` compares them with the original."""
+    print(
+        f"{'model':18} {'program':9} {'style':9} {'lines':>5} {'sites':>7} "
+        f"{'order':>7} {'p':>8} {'order*':>7} {'p*':>8}"
+    )
+    tally: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
     for path in sorted(OUT.glob("*/*.txt")):
-        stem, run = path.name.removesuffix(".txt").rsplit(".", 1)
-        head = f"{path.parent.name:28} {stem + ' ' + run:12}"
+        program, style, run = path.name.removesuffix(".txt").split(".")
+        code = path.read_text(encoding="utf-8")
+        key = key_for(program, int(run))
+        original = Original([(program, PROGRAMS[program].read_text(encoding="utf-8"))])
+        head = f"{path.parent.name:18} {program:9} {style:9}"
         try:
-            r = detect(path.read_text(encoding="utf-8"), key_for(stem, int(run)))
-        except SyntaxError as exc:
-            print(f"{head} does not parse: {exc}")
+            plain = detect(code, key, with_control=False)
+            known = detect(code, key, with_control=False, original=original)
+        except (SyntaxError, ValueError) as exc:
+            print(f"{head} not valid Python: {exc}")
             continue
-        o = r["order"]
-        total += 1
-        found += r["detected"]
-        print(
-            f"{head} {r['k']:>3}/{r['n']:<3} {r['site_p']:8.1e} {o['in_order']:>3}/{o['pairs']:<3} "
-            f"{o['p']:8.1e} {r['p']:8.1e} {'detected' if r['detected'] else 'NOT DETECTED'}"
+        before, after = marked_copy(program, int(run)).splitlines(), code.splitlines()
+        kept = sum(
+            m.size for m in difflib.SequenceMatcher(None, before, after).get_matching_blocks()
         )
-    print(f"\n{found} of {total} rewrites still detected at p < 0.001")
+        cells = [
+            f"{r['order']['in_order']:>3}/{r['order']['pairs']:<3} {r['p']:8.1e}"
+            for r in (plain, known)
+        ]
+        print(
+            f"{head} {kept / len(before):5.0%} {plain['k']:>3}/{plain['n']:<3} {'  '.join(cells)}"
+            f"  {'detected' if known['detected'] else 'NOT DETECTED'}"
+        )
+        for i, hit in enumerate((True, plain["detected"], known["detected"])):
+            tally[style][i] += hit
+    for style, (total, by_name, by_content) in tally.items():
+        print(
+            f"\n{style}: {by_name} of {total} detected at p < 0.001, "
+            f"{by_content} of {total} when compared with the original",
+            end="",
+        )
+    print()
 
 
 def main() -> None:
@@ -113,6 +163,7 @@ def main() -> None:
     p.add_argument("--url", required=True)
     p.add_argument("--name", required=True, help="model name, also the folder name")
     p.add_argument("--runs", type=int, default=2)
+    p.add_argument("--style", action="append", choices=STYLES, help="default: both")
     p.set_defaults(run=rewrite)
     p = sub.add_parser("score")
     p.set_defaults(run=score)
