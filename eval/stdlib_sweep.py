@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from nightshade import Original, detect, embed
-from nightshade.attacks import rename
+from nightshade.attacks import rename, sort_functions
 from nightshade.core import key_bit
 from nightshade.detection import _score_files, read_files
 from nightshade.stats import binom_pvalue
@@ -58,7 +58,9 @@ def sweep(files):
         after = detect(ast.unparse(ast.parse(marked)), KEY, with_control=False)
         renamed = rename(marked)
         by_name = detect(renamed, KEY, with_control=False)
-        known = detect(renamed, KEY, with_control=False, original=Original([(name, src)]))
+        original = Original([(name, src)])
+        known = detect(renamed, KEY, with_control=False, original=original)
+        moved = detect(sort_functions(renamed), KEY, with_control=False, original=original)
         total["files"] += 1
         total["sites"] += r["n_sites"]
         total["set"] += r["n_set"]
@@ -71,6 +73,7 @@ def sweep(files):
         total["detected after reformat"] += enough
         total["... then renamed"] += enough and by_name["detected"]
         total["... then renamed, with original"] += enough and known["detected"]
+        total["... and functions sorted"] += enough and moved["detected"]
         print(f"{name[:21]:22}{cell(after)}   {cell(by_name)}   {cell(known)}")
     print()
     for what, n in total.items():
@@ -83,7 +86,7 @@ def false_positives(files):
     print(f"\nunmarked code, {NULL_KEYS} unrelated keys, share reaching p < 0.05 and p < 0.001:")
     for label, original in (("", None), (", marked copy as original", marked)):
         evidence = read_files(files, original)
-        testable = [bool(f.votes or f.order) for f in evidence.found]
+        testable = [bool(f.votes(b"any key") or f.order) for f in evidence.found]
         single, tree = Counter(), Counter()
         for i in range(NULL_KEYS):
             out, rows = _score_files(f"unrelated-{i}".encode(), evidence)
@@ -93,7 +96,7 @@ def false_positives(files):
         report(f"one file at a time{label}", single, NULL_KEYS * sum(testable))
         report(f"all files together{label}", tree, NULL_KEYS)
     naive = Counter()
-    votes = [vote for f in read_files(files).found for vote in f.votes]
+    votes = [vote for f in read_files(files).found for vote in f.spelled]
     for i in range(NULL_KEYS):
         key = f"unrelated-{i}".encode()
         bits = {sid: key_bit(key, sid) for sid, _ in votes}

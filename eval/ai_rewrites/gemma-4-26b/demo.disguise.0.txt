@@ -1,0 +1,176 @@
+import json
+from datetime import date, timedelta
+
+# Configuration constants for the circulation system
+DURATION_LIMIT = 14
+DAILY_PENALTY = 5
+MAX_BORROW_THRESHOLD = 3
+
+class BookRepository:
+    """Centralized management for reading room resources and circulation."""
+
+    def __init__(self, facility_name):
+        self.facility_name = facility_name
+        self.inventory = {}
+        self.users = {}
+        self.current_leases = []
+        self.transaction_log = []
+
+    def register_user(self, uid, full_name, role="student"):
+        """Create a new user profile in the system."""
+        if uid in self.users:
+            return False
+        self.users[uid] = {"name": full_name, "role": role, "penalty_total": 0}
+        return True
+
+    def add_item(self, code, title, creator, amount=1):
+        """Add new titles or increment stock for existing items."""
+        if code not in self.inventory:
+            self.inventory[code] = {"title": title, "author": creator, "stock": amount}
+        else:
+            self.inventory[code]["stock"] += amount
+
+    def initiate_loan(self, uid, code, current_date):
+        """Process a book loan request."""
+        if uid not in self.users:
+            return None
+        
+        user_data = self.users[uid]
+        # Staff members are allowed double the standard borrowing limit
+        capacity = MAX_BORROW_THRESHOLD * 2 if user_data["role"] == "staff" else MAX_BORROW_THRESHOLD
+        
+        if len(self._get_user_loans(uid)) >= capacity:
+            return None
+        if self._get_stock_count(code) <= 0:
+            return None
+
+        expiry = current_date + timedelta(days=DURATION_LIMIT)
+        self.current_leases.append({"member": uid, "isbn": code, "due": expiry})
+        return expiry
+
+    def finalize_loan(self, uid, code, current_date):
+        """Return a book and process any applicable late penalties."""
+        for i, lease in enumerate(self.current_leases):
+            if lease["member"] == uid and lease["isbn"] == code:
+                penalty = self._calculate_penalty(lease["due"], current_date)
+                self.users[uid]["penalty_total"] += penalty
+                
+                # Record the transaction for analytics
+                self.transaction_log.append((uid, code, penalty))
+                self.current_leases.pop(i)
+                return penalty
+        return None
+
+    def _get_stock_count(self, code):
+        if code not in self.inventory:
+            return 0
+        active_loans = sum(1 for l in self.current_leases if l["isbn"] == code)
+        return self.inventory[code]["stock"] - active_loans
+
+    def _get_user_loans(self, uid):
+        return [l for l in self.current_leases if l["member"] == uid]
+
+    def _calculate_penalty(self, deadline, return_date):
+        gap = (return_date - deadline).days
+        if gap <= 0:
+            return 0
+        # Penalty is capped at 500 rupees
+        raw_fee = gap * DAILY_PENALTY
+        return min(raw_fee, 500)
+
+    def renew(self, member_id, isbn):
+        pass
+
+def find_titles(repo, query):
+    """Retrieve book titles matching a specific substring."""
+    if not query:
+        return []
+    query = query.lower()
+    results = []
+    # Sort by ISBN to maintain consistent output order
+    for code in sorted(repo.inventory.keys()):
+        item = repo.inventory[code]
+        if query in item["title"].lower():
+            results.append(item["title"])
+    return results
+
+def aggregate_penalties(repo):
+    """Sum all outstanding fines from the user database."""
+    total = sum(u["penalty_total"] for u in repo.users.values())
+    return total if total > 0 else 0
+
+def identify_popular_book(repo):
+    """Determine which book has been borrowed most frequently."""
+    if not repo.transaction_log:
+        return None
+    
+    counts = {}
+    for _, isbn, _ in repo.transaction_log:
+        counts[isbn] = counts.get(isbn, 0) + 1
+    
+    if not counts:
+        return None
+        
+    top_isbn = max(sorted(counts), key=counts.get)
+    return repo.inventory[top_isbn]["title"]
+
+def get_status_message(penalty_amount):
+    """Return a string describing the user's financial standing."""
+    return "has dues" if penalty_amount != 0 else "good standing"
+
+def generate_stats_report(repo):
+    """Compile a summary of library activity and demographics."""
+    demographics = {"student": 0, "staff": 0, "guest": 0}
+    for u in repo.users.values():
+        demographics[u["role"]] += 1
+        
+    return {
+        "library": repo.facility_name,
+        "books": sorted(b["title"] for b in repo.inventory.values()),
+        "members": demographics,
+        "active_loans": len(repo.current_leases)
+    }
+
+def locate_expired_loans(repo, target_date):
+    """List all loans that have passed their due date relative to target_date."""
+    return [l for l in repo.current_leases if l["due"] < target_date]
+
+def main():
+    system = BookRepository("UET Reading Room")
+    
+    # Setup inventory
+    system.add_item("978-0132350884", "Clean Code", "Robert C. Martin", amount=2)
+    system.add_item("978-1491946008", "Fluent Python", "Luciano Ramalho")
+    system.add_item("978-0262033848", "Introduction to Algorithms", "CLRS", amount=3)
+    system.add_item("978-1491946008", "Fluent Python", "Luciano Ramalho")
+
+    # Setup users
+    user_list = [("s1", "Ayesha"), ("s2", "Bilal"), ("s3", "Hamza")]
+    for uid, name in user_list:
+        system.register_user(uid, name)
+    system.register_user("t1", "Dr. Khan", role="staff")
+
+    # Simulation of borrowing
+    sim_date = date(2026, 12, 1)
+    for uid in ("s1", "s2", "t1"):
+        expiry_date = system.initiate_loan(uid, "978-1491946008", sim_date)
+        if expiry_date:
+            print(f"{uid}: due {expiry_date.isoformat()}")
+        else:
+            print(f"{uid}: checkout refused")
+
+    # Simulation of returning and reporting
+    return_date = sim_date + timedelta(days=20)
+    late_amt = system.finalize_loan("s1", "978-1491946008", return_date)
+    
+    print(f"s1 paid late fee: {late_amt}")
+    print(f"s1 standing: {get_status_message(system.users['s1']['penalty_total'])}")
+    print(f"s3 standing: {get_status_message(system.users['s3']['penalty_total'])}")
+    print(f"overdue on 2026-12-25: {len(locate_expired_loans(system, date(2026, 12, 25)))}")
+    print(f"total fines: {aggregate_penalties(system)}")
+    print(f"search 'python': {find_titles(system, 'python')}")
+    print(f"most borrowed: {identify_popular_book(system)}")
+    print(json.dumps(generate_stats_report(system), indent=2, sort_keys=True))
+
+if __name__ == "__main__":
+    main()

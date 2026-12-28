@@ -2,23 +2,23 @@
 
 Nightshade-Py hides a **secret, keyed fingerprint** in Python source code. The marked code **behaves like the original**. Later, anyone holding the key can test suspicious code, such as a copied repository, a "rewritten" project or an AI model's output, and get a **p-value** for whether it came from your code.
 
-The fingerprint survives formatters (black, ruff), comment and docstring stripping, and renaming of every identifier, because it lives in the program's syntax tree, not in whitespace or names. Gemini plays the attacker: it rewrites your marked code, and the app measures how much of the fingerprint is left. Today a full Gemini rewrite removes most of it, and the app shows that rather than hiding it.
+The fingerprint sits in two places: in small choices between two spellings of the same thing, and in the order of the functions. It survives formatters (black, ruff), comment and docstring stripping, and renaming of every identifier. If you compare with your original, it also survives most rewrites by a language model: it was found in all 5 refactored programs and in 7 of 9 that a model was told to disguise. [Results](#results-measured-reproducible) has the details, including the failures.
 
 > This rebuilds, in Python and from scratch, the idea behind the team's earlier Java tool [night-shade](https://github.com/Ibrahim-Salman19/night-shade). The focus has moved from obfuscation to **provable provenance**.
 
 ## Try it in 60 seconds
 
 1. Open **https://nightshade-py.vercel.app** and click **Run the full demo**. It embeds a fingerprint in the sample program, then runs every attack on it, including a Gemini rewrite (7–14 s).
-2. **Protect:** the diff shows the small rewrites (`[]` → `list()`, a swapped if/else, `return` → `return None`). The tiles show how many sites were found and how many were rewritten. The program's behaviour does not change.
-3. **Attack lab:** one row per attack, with `k` of `n` bits matching, the p-value and a verdict. Reformat, rename and strip each leave 30/31 bits (p = 1.5e-8). The Gemini row is expected to say *not detected*; see Results.
+2. **Protect:** the diff shows the small rewrites (`[]` → `list()`, a swapped if/else, `return` → `return None`). The tiles show how many sites were found and how many were rewritten. The functions change places too. The program's behaviour does not change.
+3. **Attack lab:** one row per attack, with the matching sites, the function pairs in key order, the p-value and a verdict. Reformat, rename and strip each leave 30 of 31 sites and every function pair (p below 1e-12).
 4. **Verify:** the detector's verdict for the suspicious code, next to the control: the same code scored under 1,000 wrong keys, whose median should sit near 50%. Use **Send to Verify** in the Attack lab to check any attacked version yourself.
 
 ## Why it matters
 
 - Copied code usually loses its comments and license header first. This fingerprint is in the program's structure, so deleting comments, reformatting or renaming does not remove it.
 - It gives a number instead of an opinion: a p-value, checked against 1,000 wrong keys on the same code.
-- Marking keeps behaviour: with 532 modules of the CPython standard library marked, CPython's own suite of 40,046 tests shows no difference that marking causes.
-- It reports its own weakness: an LLM rewrite erases most of the fingerprint today, and the app shows that result rather than hiding it.
+- Marking keeps behaviour: with 532 modules of the CPython standard library marked and 8,045 functions moved, CPython's own suite of 40,046 tests shows no difference that marking causes.
+- It reports its own weakness: an attacker who knows the scheme can still erase the mark, and [Honest limits](#honest-limits-and-related-work) says how.
 
 ## How it works
 
@@ -44,7 +44,7 @@ The key also sets the **order of neighbouring functions**. Where two or more fun
 5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`. For the order, count the neighbouring pairs that stand as the key says. The chance of each count in a random order is known exactly (the Eulerian numbers). Fisher's method combines the two p-values.
 6. **Pool a directory correctly.** The same site id occurs in many files (every file has a "first bare `return`") and always gets the same key bit, so repeated ids are not independent evidence. A directory scan counts one majority vote per distinct id. It also tests the best single file, so one copied file in a large project is found, and corrects the p-value for the number of files tried.
 7. **Control.** Every detection also scores the same code under up to **1,000 wrong keys**, derived from your key so results are reproducible. The app shows their median, which should sit near 50%, and the share that reach p < 0.05, which should be about 5%. One wrong key is a single coin-flip draw and can land high by luck; a thousand show what chance looks like for that exact code.
-8. **Recognise renamed functions.** Functions are looked up by name, so renaming them would hide their order. But you still have the original. With `--original src/`, every function is compared with yours by what it does: the words in its strings, its numbers, the methods and functions it calls. The matching never sees the key, so the p-value stays exact.
+8. **Compare with your original.** You still have the source, and `--original src/` puts it to use. Every function in the suspicious code is compared with yours by what it does: the words in its strings, its numbers, the methods and functions it calls. A function that was recognised counts for the order even if it has a new name. Its sites are read under the ids they had in your marked copy, wherever the function stands now, and code that somebody added is left out. What is compared never depends on the key, so the p-value stays exact, even if you pass the marked copy as the original.
 9. **Say when there is too little code.** If even a perfect copy of the mark could not reach p < 0.001, the verdict is *too little code to decide*, not *not detected*.
 
 ### One copy per recipient
@@ -61,30 +61,42 @@ Each recipient's key is derived from yours, so there is still one secret to keep
 
 ## Results (measured, reproducible)
 
-- **Behaviour, CPython standard library.** 532 modules of the CPython 3.12.13 library were marked (all but the tests, `idlelib`, `lib2to3` and `turtledemo`; 10,856 sites), and CPython's own regression suite was run on the plain and the marked copy (`eval/cpython_regression.sh` repeats this). Two full runs, each with its own key, ran 40,046 tests per copy: **40,041 and 40,042 had the same outcome** on both copies. What differed does not come from marking:
-  - Five tests in the first run and three in the second were skipped on the plain copy only, because they depend on free file descriptors and the length of a socket path.
-  - `test_ssl`'s `test_wrong_cert_tls13` failed on the marked copy in the second run. It is a timing race: repeated on an idle machine it passes 60 of 60 times on both copies, and under heavy load it fails 16 of 120 times on the plain copy and 12 of 120 on the marked one.
-
-  Another 37 of the 492 test files fail on both copies, mostly because this build of CPython comes without the `_testcapi` module.
+- **Behaviour, CPython standard library.** 532 modules of the CPython 3.12.13 library were marked (all but the tests, `idlelib`, `lib2to3` and `turtledemo`; 10,856 sites; 8,045 of 14,156 functions moved), and CPython's own regression suite was run on the plain and the marked copy (`eval/cpython_regression.sh` repeats this). **40,045 of 40,046 tests had the same outcome.** The one that differed, `test_ssl`'s `test_wrong_cert_tls13`, failed on the *plain* copy. It is a timing race that fails now and then on both under load. Another 37 of the 492 test files fail on both copies, mostly because this build of CPython comes without the `_testcapi` module.
 - **Behaviour, random programs.** `tests/test_fuzz.py` generates programs from the constructs being rewritten, runs the original and the marked copy, and compares everything they do. The CI run covers 400 programs on each Python version.
 - **Typed code.** Marked copies of this package pass `mypy --strict` and the package's own tests. CI repeats this with a new key on every run.
-- **stdlib sweep** (`python3 eval/stdlib_sweep.py 80`, log in `eval/results_stdlib.txt`). Across **80 CPython modules (3,063 sites)**:
+- **stdlib sweep** (`python3 eval/stdlib_sweep.py 80`, log in `eval/results_stdlib.txt`). Across **80 CPython modules (3,063 sites, 1,787 functions moved)**:
   - 0 crashes and 0 equivalence failures;
-  - **2,930 bits set (95.7%)**, and **every set bit survived** a full `ast.unparse` reformat;
-  - false alarms on the unmarked files under 2,000 unrelated keys: 0.045% of single-file tests and 0.05% of whole-directory tests reach p < 0.001 (the limit is 0.1%). Counting repeated ids as independent, as the first version did, gave 8.3%.
-- **Real formatters** (marked `demo.py`, `shlex.py` and `csv.py`; 80 sites, 72 distinct):
+  - 2,933 sites set (95.8%), and every one survived a full `ast.unparse` reformat;
+  - the mark is found in all 64 modules that have functions to order and enough code. After every identifier is renamed, it is still found in 48 of them, and in **all 64 with `--original`**. If the functions are then sorted by name as well, 52 remain with `--original`;
+  - unmarked files under 2,000 unrelated keys: 0.03% of single-file tests and none of the whole-directory tests reach p < 0.001 (the limit is 0.1%). It stays that way when a marked copy is given as the original. Counting repeated ids as independent, as the first version did, gave 8.3%.
+- **Real formatters** (marked `demo.py`, `shlex.py` and `csv.py`; 72 distinct sites, 27 function pairs):
 
-  | After | Sites matched | p |
-  |---|---|---|
-  | marking only | 77/80 | 2.6e-17 |
-  | `black` or `ruff format` | 77/80 | 2.6e-17 |
-  | `ruff check --fix --unsafe-fixes` | 65/80 | 1.5e-9 |
-  | the same with `--select ALL` | 59/98 | 0.05, **not detected** |
+  | After | Sites matched | Function pairs in order | p |
+  |---|---|---|---|
+  | not marked | 35/70 | 16/27 | 0.54 |
+  | marking only | 69/72 | 27/27 | 8.4e-31 |
+  | `black` or `ruff format` | 69/72 | 27/27 | 8.4e-31 |
+  | `ruff check --fix --unsafe-fixes` | 61/72 | 27/27 | 3.8e-23 |
+  | the same with `--select ALL` | 53/87 | 27/27 | 9.0e-16 |
+  | every identifier renamed | 69/72 | 12/28 | 9.6e-16 |
+  | the same, with `--original` | 69/72 | 27/27 | 8.4e-31 |
 
-  The last row turns on every lint rule ruff has, including those that rewrite `dict()`, `return` and `else` after `return`. That is a rewrite, not a format, and it erases the mark.
-- **Demo app** (`samples/demo.py`, 31 sites): the marked program's output is byte-identical. Reformat, strip and rename attacks each leave **30/31 bits, p = 1.5e-8**.
-- **Gemini rewrite** (`gemini-3.5-flash`, 10 runs local and live, 7–14 s each): the rewrite deletes 7–8 of the 31 sites and leaves **15–16 of 23–24 bits** matching, p between 0.05 and 0.15, so **not detected** (the app's threshold is p < 0.001). The real key still ranks in the top ~10% of 1,000 wrong keys, which is a hint, not proof. An LLM rewrite tends to normalise toward the common spellings (`[]`, a bare `return`), and that erases the key's bits. This is the open problem, and the app measures it rather than claiming otherwise.
-- **Control calibration:** on that Gemini output, 2,000 random keys reach p < 0.05 **4.9%** of the time (5% expected), so the p-values mean what they say.
+  `--select ALL` turns on every lint rule ruff has, including those that rewrite `dict()`, `return` and `else` after `return`. The sites alone would not pass there (p = 0.03). The order of the functions does.
+- **Demo app** (`samples/demo.py`, 31 sites, 12 function pairs): the marked program's output is byte-identical. Reformat and strip leave 30 sites and all pairs (p = 2.1e-14). Rename does too when the original is given (p = 1.4e-13).
+- **Rewrites by language models** (`python3 eval/ai_rewrite.py score` repeats the scoring; the answers are in `eval/ai_rewrites/`). Two open models rewrote three marked programs of 12 to 22 functions. *Refactor* is the prompt of the web app. *Disguise* tells the model to rename everything, restructure the code inside the functions and reword all text, so that nobody can tell where the program came from. Detected means p < 0.001:
+
+  | Model | Task | Lines kept | By name only | With `--original` | With `--original`, after the functions were also sorted |
+  |---|---|---|---|---|---|
+  | Qwen3-Coder 30B | refactor | 95–99% | 2 of 2 | **2 of 2** | 2 of 2 |
+  | Qwen3-Coder 30B | disguise | 36–42% | 3 of 6 | **6 of 6** | 6 of 6 |
+  | Gemma 4 26B | refactor | 46–58% | 0 of 3 | **3 of 3** | 0 of 3 |
+  | Gemma 4 26B | disguise | 14–28% | 0 of 3 | **1 of 3** | 0 of 3 |
+
+  - Without the original, a rewrite usually hides the mark. Keep your source and pass it.
+  - Gemma respells most of the code, so its refactorings are found by the order of the functions alone. In the two disguises that were missed, it also moved functions (p = 0.05 and 0.02).
+  - The site comparison was designed while looking at Qwen's answers. Gemma's were scored afterwards and changed nothing in it.
+  - This is a small test: 14 answers, three programs, no commercial model. A larger code base gives more evidence, and a stronger model may leave less.
+- **Gemini.** The rewrite in the web app was last measured with the first version, before the order of functions carried a mark: 10 runs with `gemini-3.5-flash` left 15 or 16 of 23 to 24 sites matching, which is **not detected**. It has not been measured since. The app shows what it gets.
 
 ## Run it
 
@@ -102,7 +114,7 @@ nightshade commit --key-file my.key                         # the hash you can p
 - The key can also come from `NIGHTSHADE_KEY`, from standard input (`--key-file -`) or from `--key`, which other users of the machine can see in the process list.
 - `embed --keep-order` leaves every function where it is and marks spellings only.
 - `embed --dry-run` reports without writing. Files that cannot be parsed are left as they are and named in a warning. `--out` receives the Python files only.
-- `detect --original PATH` and `trace --original PATH` recognise functions that were renamed. PATH is your source, marked or not.
+- `detect --original PATH` and `trace --original PATH` compare the code with your source, marked or not. Use it whenever you have it: it finds the mark in code that was renamed, reordered or reworked. If the copy was marked with `--keep-order`, say so here too.
 - `detect --exit-code` exits with status 1 if the fingerprint is not detected, for use in scripts. Errors exit with status 2.
 - `--json` prints a machine-readable report, and `--exclude GLOB` leaves files out.
 
@@ -164,7 +176,7 @@ Site ids, function ids and ranks are a storage format. `tests/test_format.py` an
   - a canonical-AST equivalence check after every edit;
   - in-place text edits that keep comments;
   - a built-in attack lab with Gemini as the adversary.
-- **Watermark removal.** Attacks that try to remove watermarks exist (e.g. *DeCoMa*, 2025). A determined rewrite, by a human or an LLM, can erase bits, and a Gemini rewrite currently does (see Results). The Attack Lab measures exactly how many survive instead of claiming immunity. Making sites that an LLM rewrite tends to keep is the next step.
+- **Watermark removal.** Attacks that try to remove watermarks exist (e.g. *DeCoMa*, 2025). The mark is built to outlast a rewrite by someone who wants working code, not one by someone who studies this scheme. Normalising every spelling in the table above and shuffling the functions erases it.
 - **Scope of the evidence.** Nightshade-Py proves that *code text* carries your fingerprint. Proving that a *model* trained on your code is a harder problem, which needs probes run against the model. That is future work.
 - **The key must come first.** A p-value only means something for a key that was fixed before the suspicious code was seen. Anyone can try millions of keys until one happens to match. So publish the commitment, `sha256(key)`, when you mark your code (`nightshade commit` prints it), somewhere with a date others trust.
 - **Use a random key.** A short key can be guessed from its commitment. `nightshade keygen` makes a 256-bit one. Keys over 64 bytes are refused for marking, because HMAC would reduce them to the very hash you publish.

@@ -371,6 +371,11 @@ class Site:
     def line(self) -> int:
         return getattr(self.node, "lineno", 0)
 
+    @property
+    def base(self) -> str:
+        """The site id without its number."""
+        return f"{self.kind}|{self.shape}"
+
 
 class SiteCollector:
     """Walk a module and list its sites.
@@ -387,6 +392,8 @@ class SiteCollector:
         self.info = info or Bindings(tree)
         self.shapes = _Canon(self.info, anonymize=True)
         self.sites: list[Site] = []
+        # Every function when it is entered and left, and the number of sites by then.
+        self.functions: list[tuple[ast.AST, int, bool]] = []
         self._typing = 0  # inside an annotation, subscript or literal-only call
         self._frozen = 0  # inside an expression whose shape is part of a site id
         self._return_inert = ""  # why `return` / `return None` is fixed in this function
@@ -435,7 +442,9 @@ class SiteCollector:
                 self._return_inert = "type checkers want an explicit None here"
             else:
                 self._return_inert = ""
+            self.functions.append((st, len(self.sites), True))
             self.visit_children(st)
+            self.functions.append((st, len(self.sites), False))
             self._return_inert = outer
             return
         if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and _assigns_dunder(st):
@@ -563,10 +572,9 @@ def collect_sites(tree: ast.AST, key: bytes | None = None) -> list[Site]:
     sites = SiteCollector(tree).run()
     seen: dict[str, int] = {}
     for s in sites:
-        base = f"{s.kind}|{s.shape}"
-        occ = seen.get(base, 0)
-        seen[base] = occ + 1
-        s.sid = f"{base}|{occ}"
+        occ = seen.get(s.base, 0)
+        seen[s.base] = occ + 1
+        s.sid = f"{s.base}|{occ}"
         if key is not None:
             s.target = key_bit(key, s.sid)
     return sites

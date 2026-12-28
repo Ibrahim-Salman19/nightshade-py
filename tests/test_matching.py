@@ -157,7 +157,7 @@ def test_cli_original_without_functions(renamed_copy, capsys):
     with pytest.raises(SystemExit) as exit_:
         main(["detect", str(renamed_copy / "found.py"), "--key", KEY, "--original", str(empty)])
     assert exit_.value.code == 2
-    assert "no functions to compare with" in capsys.readouterr().err
+    assert "nothing to compare with" in capsys.readouterr().err
 
 
 def test_api_takes_the_original():

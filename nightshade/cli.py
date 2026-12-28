@@ -162,11 +162,11 @@ def _original(args: argparse.Namespace) -> Original | None:
     if args.original is None:
         return None
     unreadable: list[dict[str, str]] = []
-    original = Original(_sources(args, args.original, unreadable))
+    original = Original(_sources(args, args.original, unreadable), reorder=not args.keep_order)
     for s in original.skipped + unreadable:
         _warn(f"skipped {s['file']}: {s['error']}")
-    if not original.functions:
-        _fail(f"no functions to compare with under {args.original}")
+    if original.empty:
+        _fail(f"nothing to compare with under {args.original}")
     return original
 
 
@@ -346,7 +346,12 @@ def _parser() -> argparse.ArgumentParser:
             "--original",
             type=Path,
             metavar="PATH",
-            help="your unmarked source: recognises functions that were renamed",
+            help="your source, marked or not: finds the mark in renamed and reworked code",
+        )
+        command.add_argument(
+            "--keep-order",
+            action="store_true",
+            help="with --original: the copy was marked with --keep-order",
         )
         command.add_argument(
             "--exit-code",

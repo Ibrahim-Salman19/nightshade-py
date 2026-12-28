@@ -19,7 +19,7 @@ First release meant for real use. Site ids are unchanged, so code marked with th
 
 - **Function order.** Neighbouring functions are put in an order the key gives, where nothing can notice. That is evidence of its own, beside the spellings. `embed --keep-order` turns it off.
 - **One copy per recipient.** `embed --recipient NAME` marks a copy for one recipient, and `trace` finds whose copy leaked.
-- **Renamed functions are recognised** with `detect --original PATH`, which compares them with the original source.
+- **Comparison with the original.** `detect --original PATH` recognises functions that were renamed, moved or reworked, and reads their sites under the ids they had in the marked copy.
 - The verdict says "too little code to decide" when even a perfect copy could not reach p < 0.001.
 - `eval/ai_rewrite.py` measures how the fingerprint survives rewrites by language models. The answers it scored are stored in `eval/ai_rewrites/`.
 - `nightshade` command with `keygen`, `commit`, `--key-file`, `--dry-run`, `--json`, `--exclude` and `--exit-code`.

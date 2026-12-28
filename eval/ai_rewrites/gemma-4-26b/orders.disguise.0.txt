@@ -1,0 +1,194 @@
+"""
+Management system for an e-commerce platform.
+Handles inventory tracking, shopping sessions, and transaction history.
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+
+VAL_TAX = 0.17
+THRESHOLD_FOR_FREE_DELIVERY = 5000
+
+
+class InventoryError(Exception):
+    """Raised when an item is not available in sufficient quantities."""
+    pass
+
+
+@dataclass
+class Merchandise:
+    """Represents a single catalog item."""
+    code: str
+    name: str
+    cost: int
+    available_qty: int = 0
+    metadata: list = field(default_factory=list)
+
+    def check_availability(self, needed=1):
+        return self.available_qty >= needed
+
+    def replenish(self, amount):
+        self.available_qty += amount
+
+    def deduct(self, amount):
+        if not self.check_availability(amount):
+            raise InventoryError(f"{self.code}: insufficient stock ({self.available_qty}) for request of {amount}")
+        self.available_qty -= amount
+
+
+class ShoppingSession:
+    """A temporary container for items selected by a user."""
+
+    def __init__(self, user_id, voucher=None):
+        self.user_id = user_id
+        self.voucher = voucher
+        self.entries = {}
+
+    def calculate_final_price(self):
+        """Computes the grand total including tax and shipping."""
+        base_after_discount = self.get_subtotal() - self.apply_voucher()
+        taxed_amount = round(base_after_discount * (1 + VAL_TAX))
+        return taxed_amount + self.calculate_delivery()
+
+    def drop_item(self, item_code):
+        """Removes an item and returns it to the warehouse."""
+        if item_code not in self.entries:
+            return False
+        obj, amt = self.entries.pop(item_code)
+        obj.replenish(amt)
+        return True
+
+    def purge(self):
+        """Empties the session and restores all stock."""
+        for code in list(self.entries.keys()):
+            self.drop_item(code)
+
+    def put_in_cart(self, item, qty=1):
+        """Adds an item to the current selection."""
+        if qty <= 0:
+            raise ValueError("Quantity must be greater than zero")
+        item.deduct(qty)
+        if item.code in self.entries:
+            self.entries[item.code][1] += qty
+        else:
+            self.entries[item.code] = [item, qty]
+
+    def get_subtotal(self):
+        """Sum of prices for all items currently held."""
+        return sum(val[0].cost * val[1] for val in self.entries.values())
+
+    def calculate_delivery(self):
+        """Determines shipping cost based on order value."""
+        if not self.entries:
+            return 0
+        return 0 if self.get_subtotal() >= THRESHOLD_FOR_FREE_DELIVERY else 250
+
+    def apply_voucher(self):
+        """Calculates reduction from a discount code."""
+        if not self.voucher:
+            return 0
+        
+        type_of_discount, value = self.voucher
+        current_sub = self.get_subtotal()
+        
+        if type_of_discount == "percent":
+            return (current_sub * value) // 100
+        elif type_of_discount == "fixed":
+            return min(value, current_sub)
+        return 0
+
+
+class TransactionRegistry:
+    """A historical log of all completed or pending orders."""
+
+    def __init__(self, time_func=datetime.now):
+        self.get_time = time_func
+        self.history = []
+
+    def record_purchase(self, session):
+        """Converts a shopping session into a permanent order record."""
+        if not session.entries:
+            return None
+            
+        new_id = len(self.history) + 1
+        record = {
+            "number": new_id,
+            "customer": session.user_id,
+            "placed": self.get_time(),
+            "items": {k: v[1] for k, v in session.entries.items()},
+            "total": session.calculate_final_price(),
+            "status": "open",
+        }
+        self.history.append(record)
+        session.entries = {}
+        return new_id
+
+    def get_total_revenue(self):
+        """Sums up all non-cancelled transaction amounts."""
+        acc = 0
+        for entry in self.history:
+            if entry["status"] != "cancelled":
+                acc += entry["total"]
+        return acc
+
+    def lookup_by_id(self, order_id):
+        """Retrieves a specific record by its number."""
+        match = next((x for x in self.history if x["number"] == order_id), None)
+        return match
+
+    def void_order(self, order_id, note=""):
+        """Marks an order as cancelled."""
+        target = self.lookup_by_id(order_id)
+        if not target or target["status"] in ["shipped", "cancelled"]:
+            return False
+            
+        target["status"] = "cancelled"
+        target["reason"] = note if note else "not given"
+        return True
+
+    def get_user_history(self, user_id):
+        """Returns all orders associated with a specific customer."""
+        return [o for o in self.history if o["customer"] == user_id]
+
+    def finalize_shipment(self, order_id):
+        """Updates status to shipped."""
+        target = self.lookup_by_id(order_id)
+        if target and target["status"] == "open":
+            target["status"] = "shipped"
+            return True
+        return False
+
+
+def get_top_products(registry, count=3):
+    """Identifies the most frequently ordered items."""
+    tally = {}
+    for entry in registry.history:
+        for item_id, amount in entry["items"].items():
+            tally[item_id] = tally.get(item_id, 0) + amount
+    
+    # Sort by frequency descending, then alphabetically ascending
+    sorted_keys = sorted(tally.keys(), key=lambda k: (-tally[k], k))
+    return sorted_keys[:count]
+
+
+def get_low_inventory(catalog, limit=5):
+    """Returns IDs of products below a certain stock level."""
+    items = sorted(catalog.items())
+    return [id for id, obj in items if obj.available_qty < limit]
+
+
+def generate_receipt(order_data, catalog):
+    """Creates a formatted string summary for an order."""
+    output = [f"Invoice {order_data['number']} for {order_data['customer']}"]
+    for code, qty in order_data["items"].items():
+        item = catalog[code]
+        line_sum = item.cost * qty
+        output.append(f"  {qty} x {item.name}: {render_currency(line_sum)}")
+    
+    output.append(f"Total: {render_currency(order_data['total'])}")
+    return "\n".join(output)
+
+
+def render_currency(val):
+    """Converts numeric value to a formatted currency string."""
+    return f"Rs {val:,}"

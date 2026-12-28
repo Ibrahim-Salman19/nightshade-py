@@ -1,0 +1,182 @@
+"""
+A system for managing library resources in a computer science department.
+Handles book inventory, user accounts, and loan transactions with fee calculations.
+"""
+
+import json
+from datetime import date, timedelta
+
+LOAN_PERIOD = 14
+CHARGE_PER_OVERDUE_DAY = 5
+MAX_BOOKS_ALLOWED = 3
+
+
+class Institution:
+    """Manages books, users, and current loans within the library system."""
+
+    def __init__(self, institution_name):
+        self.institution_name = institution_name
+        self.catalogue = dict()
+        self.users = {}
+        self.current_loans = []
+        self.transaction_log = list()
+
+    def stock(self, identifier):
+        if identifier not in self.catalogue:
+            return 0
+        else:
+            borrowed = 0
+            for loan in self.current_loans:
+                if loan["identifier"] == identifier:
+                    borrowed += 1
+            return self.catalogue[identifier]["copies"] - borrowed
+
+    def register_book(self, identifier, title, creator, copies=1):
+        """Add a new book or increase existing stock."""
+        if identifier not in self.catalogue:
+            self.catalogue[identifier] = {"title": title, "creator": creator, "copies": copies}
+        else:
+            self.catalogue[identifier]["copies"] += copies
+
+    def return_book(self, user_id, identifier, current_date):
+        for loan in self.current_loans:
+            if loan["user"] == user_id and loan["identifier"] == identifier:
+                charge = compute_penalty(loan["due"], current_date)
+                self.users[user_id]["fees"] += charge
+                self.current_loans.remove(loan)
+                self.transaction_log.append((user_id, identifier, charge))
+                return charge
+        return None
+
+    def list_user_loans(self, user_id):
+        result = []
+        for loan in self.current_loans:
+            if loan["user"] == user_id:
+                result.append(loan)
+        return result
+
+    def lend_book(self, user_id, identifier, current_date):
+        """Borrow a book. Returns due date or None if request denied."""
+        if user_id not in self.users:
+            return
+        limit = MAX_BOOKS_ALLOWED if not self.users[user_id]["type"] == "staff" else MAX_BOOKS_ALLOWED * 2
+        if len(self.list_user_loans(user_id)) >= limit:
+            return None
+        if self.stock(identifier) <= 0:
+            return
+        due_date = current_date + timedelta(days=LOAN_PERIOD)
+        self.current_loans.append({"user": user_id, "identifier": identifier, "due": due_date})
+        return due_date
+
+    def register_user(self, user_id, full_name, category="student"):
+        if user_id in self.users:
+            return False
+        self.users[user_id] = {"name": full_name, "type": category, "fees": 0}
+        return True
+
+    def extend_loan(self, user_id, identifier):
+        ...
+
+
+def compute_penalty(due_date, return_date):
+    """Calculate penalty charges for late returns."""
+    days_overdue = (return_date - due_date).days
+    if days_overdue <= 0:
+        return 0
+    penalty = days_overdue * CHARGE_PER_OVERDUE_DAY
+    return min(penalty, 500)
+
+
+def identify_overdue(institution, current_date):
+    overdue_list = list()
+    for loan in institution.current_loans:
+        if loan["due"] < current_date:
+            overdue_list.append(loan)
+        else:
+            continue
+    return overdue_list
+
+
+def compute_total_charges(institution):
+    total = 0
+    for user in institution.users.values():
+        total += user["fees"]
+    return total if total > 0 else 0
+
+
+def find_popular_book(institution):
+    if not institution.transaction_log:
+        return
+    tally = dict()
+    for _, identifier, _ in institution.transaction_log:
+        tally[identifier] = tally.get(identifier, 0) + 1
+    top = max(sorted(tally), key=tally.get)
+    return institution.catalogue[top]["title"]
+
+
+def search_books(institution, query):
+    if not query:
+        return []
+    query = query.lower()
+    matches = []
+    for identifier, book in sorted(institution.catalogue.items()):
+        if query not in book["title"].lower():
+            pass
+        else:
+            matches.append(book["title"])
+    return matches
+
+
+def generate_summary(institution):
+    counts = {}
+    for category in ("student", "staff", "guest"):
+        counts[category] = 0
+    for user in institution.users.values():
+        counts[user["type"]] += 1
+    report = dict()
+    report["institution"] = institution.institution_name
+    report["books"] = sorted(b["title"] for b in institution.catalogue.values())
+    report["users"] = counts
+    report["active_loans"] = len(institution.current_loans)
+    return report
+
+
+def assess_account_status(accumulated_fees):
+    if not accumulated_fees == 0:
+        status = "has outstanding charges"
+    else:
+        status = "in good standing"
+    return status
+
+
+def main():
+    library = Institution("UET Reading Room")
+    library.register_book("978-0132350884", "Clean Code", "Robert C. Martin", copies=2)
+    library.register_book("978-1491946008", "Fluent Python", "Luciano Ramalho")
+    library.register_book("978-0262033848", "Introduction to Algorithms", "CLRS", copies=3)
+    library.register_book("978-1491946008", "Fluent Python", "Luciano Ramalho")
+    for user_id, name in (("s1", "Ayesha"), ("s2", "Bilal"), ("s3", "Hamza")):
+        library.register_user(user_id, name)
+    library.register_user("t1", "Dr. Khan", category="staff")
+
+    start_date = date(2026, 12, 1)
+    for user_id in ["s1", "s2", "t1"]:
+        due = library.lend_book(user_id, "978-1491946008", start_date)
+        if due is None:
+            print(f"{user_id}: loan request denied")
+        else:
+            print(f"{user_id}: due {due.isoformat()}")
+
+    fee_charged = library.return_book("s1", "978-1491946008", start_date + timedelta(days=20))
+    print(f"s1 paid overdue charge: {fee_charged}")
+    print(f"s1 status: {assess_account_status(library.users['s1']['fees'])}")
+    print(f"s3 status: {assess_account_status(library.users['s3']['fees'])}")
+    print(f"overdue on 2026-12-25: {len(identify_overdue(library, date(2026, 12, 25)))}")
+    print(f"total charges: {compute_total_charges(library)}")
+    print(f"search 'python': {search_books(library, 'python')}")
+    print(f"most borrowed: {find_popular_book(library)}")
+    print(json.dumps(generate_summary(library), indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

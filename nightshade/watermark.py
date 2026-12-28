@@ -492,8 +492,7 @@ def embed(
     analysed and InvalidKey if the key must not be used for marking.
 
     The mark has two parts: the spelling at every site, and the order of
-    neighbouring functions. The second is what survives a rewrite by a language
-    model. ``reorder=False`` leaves functions where they are.
+    neighbouring functions. ``reorder=False`` leaves functions where they are.
 
     With time_budget (seconds), embedding stops early and returns what it has
     marked so far. Every accepted edit is already verified, so the partial

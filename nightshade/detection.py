@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from .alignment import Shared
 from .core import KIND_NAMES, Site, active, collect_sites, key_bit
 from .keys import key_bytes, recipient_key
 from .matching import Original
@@ -40,18 +41,27 @@ MAX_RECIPIENTS = 100_000
 class Findings:
     """Everything in one file, or one group of files, that can carry a mark."""
 
-    votes: list[Evidence]  # spelling: a site id and the bit it shows
     order: list[list[str]]  # function ids, one list per region, as written
+    spelled: list[Evidence]  # a site id and the bit it shows
+    # With the original: the sites that stem from it, and the bit each shows here.
+    shared: list[tuple[Shared, list[int]]] | None = None
+
+    def votes(self, key: bytes) -> list[Evidence]:
+        """The site ids to test, each one once, and the bits they show."""
+        if self.shared is None:
+            return self.spelled
+        return majority_votes(
+            [(sid, bits[here]) for sid, here in shared.ids(key)] for shared, bits in self.shared
+        )
 
     @property
     def pairs(self) -> int:
         """Neighbouring functions whose order can be compared."""
         return sum(len(seq) - 1 for seq in self.order)
 
-    @property
-    def best_p(self) -> float:
-        """The p-value of code this size that agrees with the key everywhere."""
-        n, sizes = len(self.votes), [len(seq) for seq in self.order]
+    def best_p(self, n: int) -> float:
+        """The p-value of code with ``n`` sites that agrees with the key everywhere."""
+        sizes = [len(seq) for seq in self.order]
         return _both(binom_pvalue(n, n), order_pvalue(self.pairs, sizes), n, self.pairs)
 
 
@@ -68,9 +78,12 @@ class Files:
 def _analyse(code: str, original: Original | None) -> tuple[list[Site], Findings]:
     src, tree = read(code)
     try:
-        sites = list(active(collect_sites(tree)))
-        order = original.sequences(tree) if original else sequences(tree, Text(src, tree))
-        return sites, Findings([(s.sid, s.bit) for s in sites], order)
+        if original is None:
+            sites = list(active(collect_sites(tree)))
+            order = sequences(tree, Text(src, tree))
+            return sites, Findings(order, [(s.sid, s.bit) for s in sites])
+        order, sites, shared = original.compare(tree)
+        return sites, Findings(order, [], [(s, [site.bit for site in sites]) for s in shared])
     except (RecursionError, MemoryError) as exc:
         raise SourceError(TOO_DEEP) from exc
 
@@ -86,7 +99,11 @@ def read_files(files: Iterable[tuple[str, str]], original: Original | None = Non
             continue
         names.append(name)
         found.append(findings)
-    pooled = Findings(majority_votes([f.votes for f in found]), distinct(f.order for f in found))
+    pooled = Findings(
+        distinct(f.order for f in found),
+        majority_votes(f.spelled for f in found),
+        None if original is None else [s for f in found for s in f.shared or ()],
+    )
     return Files(names, found, pooled, skipped)
 
 
@@ -116,8 +133,8 @@ def _both(site_p: float, order_p: float, n: int, pairs: int) -> float:
 
 
 def _score(key: bytes, found: Findings) -> dict[str, Any]:
-    n = len(found.votes)
-    k = sum(key_bit(key, sid) == bit for sid, bit in found.votes)
+    votes = found.votes(key)
+    n, k = len(votes), sum(key_bit(key, sid) == bit for sid, bit in votes)
     order = order_report(key, found.order)
     site_p = binom_pvalue(k, n)
     p = _both(site_p, order["p"], n, order["pairs"])
@@ -136,10 +153,11 @@ def _score_files(
         for name, found in zip(files.names, files.found, strict=True)
     ]
     out = _score(key, files.pooled)
-    tested = [(r["p"], f.best_p) for r, f in zip(rows, files.found, strict=True) if f.best_p < 1]
+    bests = [f.best_p(r["n"]) for r, f in zip(rows, files.found, strict=True)]
+    tested = [(r["p"], best) for r, best in zip(rows, bests, strict=True) if best < 1]
     out["pooled_p"] = out["p"]
     out["p"] = min(1.0, tries * combine(out["pooled_p"], [p for p, _ in tested]))
-    best = min(1.0, tries * combine(files.pooled.best_p, [b for _, b in tested]))
+    best = min(1.0, tries * combine(files.pooled.best_p(out["n"]), [b for _, b in tested]))
     return {**out, "verdict": verdict(out["p"], best), "detected": detected(out["p"])}, rows
 
 
@@ -151,19 +169,24 @@ def detect(
     ``k`` of ``n`` sites and ``order["in_order"]`` of ``order["pairs"]``
     neighbouring functions agree with the key. ``p`` combines both.
 
-    Functions are looked up by name. With ``original``, the source before it was
-    marked, they are recognised by what they do, so renaming does not hide them.
+    Pass ``original``, your own source, whenever you have it. Functions are then
+    recognised by what they do, and only what stems from the original is scored.
+    That finds the mark in code that was renamed, reordered or reworked.
 
     Raises SyntaxError or SourceError if the code cannot be read.
     """
     kb = key_bytes(key)
     sites, found = _analyse(code, original)
     out = _score(kb, found)
-    out |= {"verdict": verdict(out["p"], found.best_p), "detected": detected(out["p"])}
+    out |= {"verdict": verdict(out["p"], found.best_p(out["n"])), "detected": detected(out["p"])}
+    ids = [(s.sid, s) for s in sites]
+    if found.shared is not None:
+        ids = [(sid, sites[here]) for shared, _ in found.shared for sid, here in shared.ids(kb)]
+        ids.sort(key=lambda pair: pair[1].line)
     out["sites"] = [
         {**site_row(s), "bit": s.bit, "target": target, "match": s.bit == target}
-        for s in sites
-        for target in [key_bit(kb, s.sid)]
+        for sid, s in ids
+        for target in [key_bit(kb, sid)]
     ]
     if with_control:
         out["control"] = wrong_key_control(found, key, out["p"])
@@ -234,17 +257,20 @@ def wrong_key_control(found: Findings, key: str, real_p: float) -> dict[str, Any
     key would wrongly reach p < 0.05 (it should be about 5%).
     Keys are derived from the real key, so results are reproducible.
     """
-    n, pairs, sizes = len(found.votes), found.pairs, [len(seq) for seq in found.order]
+    n = len(found.votes(key_bytes(key)))
+    pairs, sizes = found.pairs, [len(seq) for seq in found.order]
     n_keys = max(100, min(1000, 200_000 // max(n + pairs, 1)))
     base = hashlib.sha256(key_bytes(key)).hexdigest()[:16]
-    site_p = lru_cache(maxsize=None)(lambda k: binom_pvalue(k, n))
+    site_p = lru_cache(maxsize=None)(binom_pvalue)
     order_p = lru_cache(maxsize=None)(lambda k: order_pvalue(k, sizes))
     scores = []
     for i in range(n_keys):
         kb = f"control:{i}:{base}".encode()
-        k = sum(key_bit(kb, sid) == bit for sid, bit in found.votes)
+        votes = found.votes(kb)
+        k = sum(key_bit(kb, sid) == bit for sid, bit in votes)
         in_order = count_in_order(kb, found.order)
-        scores.append((_both(site_p(k), order_p(in_order), n, pairs), k, in_order))
+        p = _both(site_p(k, len(votes)), order_p(in_order), len(votes), pairs)
+        scores.append((p, k, in_order))
     ps, ks, orders = (sorted(column) for column in zip(*scores, strict=True))
     p_med = ps[n_keys // 2]
     return {
@@ -254,7 +280,7 @@ def wrong_key_control(found: Findings, key: str, real_p: float) -> dict[str, Any
         "pairs": pairs,
         "in_order": orders[n_keys // 2],
         "p": p_med,
-        "verdict": verdict(p_med, found.best_p),
+        "verdict": verdict(p_med, found.best_p(n)),
         "keys": n_keys,
         "frac_p05": sum(p < P_WEAK for p in ps) / n_keys,
         # share of wrong keys scoring at least as well as the real key
