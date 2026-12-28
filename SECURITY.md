@@ -14,7 +14,7 @@ Please report privately through the repository's **Security** tab ("Report a vul
 
 ## What is already known
 
-- A person or a language model who rewrites the code can erase the fingerprint. The README reports how much survives.
+- Someone who knows how the mark works can erase it: have a language model respell the code, then shuffle the functions. The README reports what survives rewrites that do not go that far.
 - Recipients who compare their marked copies can see where the copies differ, and so where the marks are. Mixing copies weakens every recipient's mark. Nothing here is designed to resist that.
 - Whoever holds the master key can derive every recipient's key, and could therefore mark code in a recipient's name. A trace is evidence for the holder of the key, not proof to a third party.
 - A p-value means nothing for a key chosen after seeing the code. Ask for a dated commitment.

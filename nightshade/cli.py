@@ -323,7 +323,7 @@ def _parser() -> argparse.ArgumentParser:
     e.add_argument(
         "--keep-order",
         action="store_true",
-        help="do not reorder functions (a rewrite by a language model may then erase the mark)",
+        help="do not reorder functions (this leaves less evidence)",
     )
     e.add_argument("--dry-run", action="store_true", help="report, but write nothing")
     e.set_defaults(fn=cmd_embed)

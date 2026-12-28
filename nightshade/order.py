@@ -1,10 +1,11 @@
 """The second channel: neighbouring functions stand in an order chosen by the key.
 
 A rewrite by a language model tends to respell code in the common way, which
-wipes out the spelling bits of ``core``. It seldom changes which function comes
-after which, and it keeps most function names, because callers use them. So the
-key also sorts the functions that stand next to each other in a module or a
-class: seven of them can stand in 5,040 orders.
+wipes out the spelling bits of ``core``. The order of the functions is a second
+place for the mark that does not depend on spelling: the key sorts the functions
+that stand next to each other in a module or a class. Seven of them can stand in
+5,040 orders. ``matching`` finds the functions again if they were renamed, and
+``eval/ai_rewrite.py`` measures what rewrites by language models leave.
 
 Moving a function is safe only if nothing can tell the difference while the
 module or class body runs. A *region* is a run of ``def`` statements where that

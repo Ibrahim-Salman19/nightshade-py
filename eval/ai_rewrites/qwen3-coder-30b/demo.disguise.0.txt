@@ -1,0 +1,182 @@
+"""Digital repository manager for academic library services.
+
+Manages resources, patrons and borrowing records, calculates penalties and generates reports.
+Developed for introductory programming course requirements.
+"""
+import json
+from datetime import date, timedelta
+
+DUE_PERIOD = 14
+PENALTY_RATE = 5  # rupees per overdue day
+MAX_BORROWS = 3
+
+
+class Repository:
+    """Virtual inventory of materials, users and current borrowings."""
+
+    def __init__(self, title):
+        self.title = title
+        self.resources = dict()
+        self.patrons = {}
+        self.borrowings = []
+        self.log = list()
+
+    def issue(self, user_id, identifier, today):
+        """Assign a material. Returns the return date, or None if rejected."""
+        if user_id not in self.patrons:
+            return
+        limit = MAX_BORROWS if not self.patrons[user_id]["type"] == "faculty" else MAX_BORROWS * 2
+        if len(self.borrowed_by(user_id)) >= limit:
+            return None
+        if self.quantity(identifier) <= 0:
+            return None
+        expiry = today + timedelta(days=DUE_PERIOD)
+        self.borrowings.append({"user": user_id, "id": identifier, "expiry": expiry})
+        return expiry
+
+    def return_item(self, user_id, identifier, today):
+        for record in self.borrowings:
+            if record["user"] == user_id and record["id"] == identifier:
+                penalty = compute_penalty(record["expiry"], today)
+                self.patrons[user_id]["debts"] += penalty
+                self.borrowings.remove(record)
+                self.log.append((user_id, identifier, penalty))
+                return penalty
+        return None
+
+    def register_user(self, user_id, full_name, type="student"):
+        if user_id in self.patrons:
+            return False
+        else:
+            self.patrons[user_id] = {"name": full_name, "type": type, "debts": 0}
+            return True
+
+    def extend(self, user_id, identifier):
+        pass
+
+    def register_resource(self, identifier, title, creator, copies=1):
+        """Add a resource to catalog, or increase quantity if already present."""
+        if identifier not in self.resources:
+            self.resources[identifier] = {"title": title, "creator": creator, "copies": copies}
+        else:
+            self.resources[identifier]["copies"] += copies
+
+    def quantity(self, identifier):
+        if identifier not in self.resources:
+            return 0
+        borrowed = 0
+        for record in self.borrowings:
+            if record["id"] == identifier:
+                borrowed += 1
+        return self.resources[identifier]["copies"] - borrowed
+
+    def borrowed_by(self, user_id):
+        result = list()
+        for record in self.borrowings:
+            if record["user"] == user_id:
+                result.append(record)
+        return result
+
+
+def query(repo, text):
+    if not text:
+        return []
+    text = text.lower()
+    matches = []
+    for identifier, resource in sorted(repo.resources.items()):
+        if text not in resource["title"].lower():
+            pass
+        else:
+            matches.append(resource["title"])
+    return matches
+
+
+def aggregate_debts(repo):
+    total = 0
+    for patron in repo.patrons.values():
+        total += patron["debts"]
+    return 0 if not total > 0 else total
+
+
+def top_borrowed(repo):
+    if not repo.log:
+        return None
+    tally = dict()
+    for _, identifier, _ in repo.log:
+        tally[identifier] = tally.get(identifier, 0) + 1
+    best = max(sorted(tally), key=tally.get)
+    return repo.resources[best]["title"]
+
+
+def evaluate_status(debts):
+    if not debts == 0:
+        label = "owes fees"
+    else:
+        label = "in good standing"
+    return label
+
+
+def overview(repo):
+    counts = dict()
+    for kind in ["student", "faculty", "visitor"]:
+        counts[kind] = 0
+    for patron in repo.patrons.values():
+        counts[patron["type"]] += 1
+    report = {}
+    report["repo"] = repo.title
+    report["materials"] = sorted(r["title"] for r in repo.resources.values())
+    report["patrons"] = counts
+    report["active_borrowings"] = len(repo.borrowings)
+    return report
+
+
+def compute_penalty(due_date, returned_on):
+    """Penalty charge in rupees for an item returned on `returned_on`."""
+    days_overdue = (returned_on - due_date).days
+    if days_overdue <= 0:
+        return 0
+    fee = days_overdue * PENALTY_RATE
+    return min(fee, 500)
+
+
+def detect_overdue(repo, today):
+    overdue = list()
+    for record in repo.borrowings:
+        if record["expiry"] < today:
+            overdue.append(record)
+        else:
+            continue
+    return overdue
+
+
+def main():
+    db = Repository("University Library")
+    db.register_resource("978-0132350884", "Code Quality", "Robert C. Martin", copies=2)
+    db.register_resource("978-1491946008", "Python Mastery", "Luciano Ramalho")
+    db.register_resource("978-0262033848", "Algorithms Fundamentals", "CLRS", copies=3)
+    db.register_resource("978-1491946008", "Python Mastery", "Luciano Ramalho")
+    for user_id, name in [("m1", "Zainab"), ("m2", "Naveed"), ("m3", "Ali")]:
+        db.register_user(user_id, name)
+    db.register_user("f1", "Prof. Ahmed", type="faculty")
+
+    start = date(2026, 12, 1)
+    for user_id in ("m1", "m2", "f1"):
+        due = db.issue(user_id, "978-1491946008", start)
+        if due is not None:
+            print(f"{user_id}: due {due.isoformat()}")
+        else:
+            print(f"{user_id}: borrowing denied")
+
+    penalty = db.return_item("m1", "978-1491946008", start + timedelta(days=20))
+    print(f"m1 paid overdue charge: {penalty}")
+    print(f"m1 status: {evaluate_status(db.patrons['m1']['debts'])}")
+    print(f"m3 status: {evaluate_status(db.patrons['m3']['debts'])}")
+    print(f"overdue on 2026-12-25: {len(detect_overdue(db, date(2026, 12, 25)))}")
+    print(f"total debts: {aggregate_debts(db)}")
+    print(f"search 'python': {query(db, 'python')}")
+    print(f"most borrowed: {top_borrowed(db)}")
+    print(json.dumps(overview(db), indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

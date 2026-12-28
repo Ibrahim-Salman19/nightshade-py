@@ -10,8 +10,8 @@ are two styles. ``refactor`` is the prompt of the web app: a code-quality pass.
 OpenAI-compatible chat endpoint will do, such as llama.cpp or Ollama.
 
 ``score`` reads the stored answers, so anyone can check the results without a
-model. Every answer counts, except those that are not valid Python, which are
-listed.
+model. Every complete answer is stored and counts. One that is not valid Python
+counts as not detected.
 """
 
 from __future__ import annotations
@@ -22,13 +22,16 @@ import json
 import sys
 import time
 import urllib.request
-from collections import defaultdict
+from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from nightshade import Original, detect, embed  # noqa: E402
+from nightshade.attacks import sort_functions  # noqa: E402
 from nightshade.gemini import PROMPT, strip_fences  # noqa: E402
 
 OUT = ROOT / "eval" / "ai_rewrites"
@@ -50,6 +53,7 @@ with no explanation before or after it.
 ```
 """
 STYLES = {"refactor": PROMPT, "disguise": DISGUISE}
+WAYS = ("by name", "compared", "then sorted")
 
 
 def key_for(program: str, run: int) -> str:
@@ -114,46 +118,63 @@ def rewrite(args: argparse.Namespace) -> None:
     score(args)
 
 
-def score(_: argparse.Namespace) -> None:
-    """``order`` looks functions up by name; ``order*`` compares them with the original."""
-    print(
-        f"{'model':18} {'program':9} {'style':9} {'lines':>5} {'sites':>7} "
-        f"{'order':>7} {'p':>8} {'order*':>7} {'p*':>8}"
-    )
-    tally: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
-    for path in sorted(OUT.glob("*/*.txt")):
+def lines_kept(before: str, after: str) -> float:
+    a, b = before.splitlines(), after.splitlines()
+    blocks = difflib.SequenceMatcher(None, a, b).get_matching_blocks()
+    return sum(m.size for m in blocks) / len(a)
+
+
+def results(folder: Path = OUT) -> Iterator[dict[str, Any]]:
+    """Every stored answer, scored three ways. ``error`` is set if it is not Python."""
+    for path in sorted(folder.glob("*/*.txt")):
         program, style, run = path.name.removesuffix(".txt").split(".")
         code = path.read_text(encoding="utf-8")
         key = key_for(program, int(run))
         original = Original([(program, PROGRAMS[program].read_text(encoding="utf-8"))])
-        head = f"{path.parent.name:18} {program:9} {style:9}"
+        out: dict[str, Any] = {
+            "file": path.relative_to(folder).as_posix(),
+            "model": path.parent.name,
+            "program": program,
+            "style": style,
+        }
         try:
-            plain = detect(code, key, with_control=False)
-            known = detect(code, key, with_control=False, original=original)
+            out["by name"] = detect(code, key, with_control=False)
+            out["compared"] = detect(code, key, with_control=False, original=original)
+            out["then sorted"] = detect(
+                sort_functions(code), key, with_control=False, original=original
+            )
+            out["lines"] = lines_kept(marked_copy(program, int(run)), code)
         except (SyntaxError, ValueError) as exc:
-            print(f"{head} not valid Python: {exc}")
+            out["error"] = str(exc)
+        yield out
+
+
+def score(_: argparse.Namespace) -> None:
+    """Print each answer: found by function name, compared with the original, and
+    compared after the attacker has also sorted the functions."""
+    print(f"{'':42}{'':8}{'by name':^17} {'with the original':^17} {'then sorted':^17}")
+    print(
+        f"{'model':18} {'program':9} {'style':9}{'lines':>5} {'sites':>7}"
+        + f" {'order':>7} {'p':>9}" * len(WAYS)
+    )
+    total: Counter[str] = Counter()
+    hits: Counter[tuple[str, str]] = Counter()
+    for r in results():
+        head = f"{r['model']:18} {r['program']:9} {r['style']:9}"
+        total[r["style"]] += 1
+        if "error" in r:
+            print(f"{head}not valid Python: {r['error']}")
             continue
-        before, after = marked_copy(program, int(run)).splitlines(), code.splitlines()
-        kept = sum(
-            m.size for m in difflib.SequenceMatcher(None, before, after).get_matching_blocks()
-        )
-        cells = [
-            f"{r['order']['in_order']:>3}/{r['order']['pairs']:<3} {r['p']:8.1e}"
-            for r in (plain, known)
-        ]
-        print(
-            f"{head} {kept / len(before):5.0%} {plain['k']:>3}/{plain['n']:<3} {'  '.join(cells)}"
-            f"  {'detected' if known['detected'] else 'NOT DETECTED'}"
-        )
-        for i, hit in enumerate((True, plain["detected"], known["detected"])):
-            tally[style][i] += hit
-    for style, (total, by_name, by_content) in tally.items():
-        print(
-            f"\n{style}: {by_name} of {total} detected at p < 0.001, "
-            f"{by_content} of {total} when compared with the original",
-            end="",
-        )
-    print()
+        cells = ""
+        for way in WAYS:
+            order = r[way]["order"]
+            cells += f" {order['in_order']:>3}/{order['pairs']:<3} {r[way]['p']:9.1e}"
+            hits[r["style"], way] += r[way]["detected"]
+        sites = r["by name"]
+        print(f"{head}{r['lines']:5.0%} {sites['k']:>3}/{sites['n']:<3}{cells}")
+    print("\ndetected (p < 0.001):")
+    for style, n in total.items():
+        print(f"  {style:9}" + ", ".join(f"{way} {hits[style, way]} of {n}" for way in WAYS))
 
 
 def main() -> None:

@@ -17,8 +17,13 @@ First release meant for real use. Site ids are unchanged, so code marked with th
 
 ### Added
 
+- **Function order.** Neighbouring functions are put in an order the key gives, where nothing can notice. That is evidence of its own, beside the spellings. `embed --keep-order` turns it off.
+- **One copy per recipient.** `embed --recipient NAME` marks a copy for one recipient, and `trace` finds whose copy leaked.
+- **Renamed functions are recognised** with `detect --original PATH`, which compares them with the original source.
+- The verdict says "too little code to decide" when even a perfect copy could not reach p < 0.001.
+- `eval/ai_rewrite.py` measures how the fingerprint survives rewrites by language models. The answers it scored are stored in `eval/ai_rewrites/`.
 - `nightshade` command with `keygen`, `commit`, `--key-file`, `--dry-run`, `--json`, `--exclude` and `--exit-code`.
-- Python API: `nightshade.embed`, `detect`, `detect_many`, `equivalent`, `commitment`, `generate_key`. Typed.
+- Python API: `nightshade.embed`, `detect`, `detect_many`, `trace`, `Original`, `equivalent`, `commitment`, `recipient_key`, `generate_key`. Typed.
 - Web API: rate limits, a limit on Gemini use, JSON-only requests, a content security policy and generic messages for internal errors.
 - Tests for every rewrite, the statistics, the command line, the API and the id format, plus random-program checks and a script that runs CPython's own test suite on a marked standard library. CI on Python 3.10 to 3.14.
 

@@ -44,7 +44,8 @@ The key also sets the **order of neighbouring functions**. Where two or more fun
 5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`. For the order, count the neighbouring pairs that stand as the key says. The chance of each count in a random order is known exactly (the Eulerian numbers). Fisher's method combines the two p-values.
 6. **Pool a directory correctly.** The same site id occurs in many files (every file has a "first bare `return`") and always gets the same key bit, so repeated ids are not independent evidence. A directory scan counts one majority vote per distinct id. It also tests the best single file, so one copied file in a large project is found, and corrects the p-value for the number of files tried.
 7. **Control.** Every detection also scores the same code under up to **1,000 wrong keys**, derived from your key so results are reproducible. The app shows their median, which should sit near 50%, and the share that reach p < 0.05, which should be about 5%. One wrong key is a single coin-flip draw and can land high by luck; a thousand show what chance looks like for that exact code.
-8. **Say when there is too little code.** If even a perfect copy of the mark could not reach p < 0.001, the verdict is *too little code to decide*, not *not detected*.
+8. **Recognise renamed functions.** Functions are looked up by name, so renaming them would hide their order. But you still have the original. With `--original src/`, every function is compared with yours by what it does: the words in its strings, its numbers, the methods and functions it calls. The matching never sees the key, so the p-value stays exact.
+9. **Say when there is too little code.** If even a perfect copy of the mark could not reach p < 0.001, the verdict is *too little code to decide*, not *not detected*.
 
 ### One copy per recipient
 
@@ -94,13 +95,14 @@ pip install git+https://github.com/Ibrahim-Salman19/nightshade-py
 
 nightshade keygen > my.key                                  # keep this secret and backed up
 nightshade embed  src/ --key-file my.key --out marked/      # omit --out to rewrite in place
-nightshade detect suspect/ --key-file my.key -v
+nightshade detect suspect/ --key-file my.key --original src/ -v
 nightshade commit --key-file my.key                         # the hash you can publish
 ```
 
 - The key can also come from `NIGHTSHADE_KEY`, from standard input (`--key-file -`) or from `--key`, which other users of the machine can see in the process list.
 - `embed --keep-order` leaves every function where it is and marks spellings only.
 - `embed --dry-run` reports without writing. Files that cannot be parsed are left as they are and named in a warning. `--out` receives the Python files only.
+- `detect --original PATH` and `trace --original PATH` recognise functions that were renamed. PATH is your source, marked or not.
 - `detect --exit-code` exits with status 1 if the fingerprint is not detected, for use in scripts. Errors exit with status 2.
 - `--json` prints a machine-readable report, and `--exclude GLOB` leaves files out.
 
@@ -113,6 +115,7 @@ key = nightshade.generate_key()
 marked = nightshade.embed(source, key)["marked"]
 nightshade.detect(marked, key)["p"]
 nightshade.detect_many([("a.py", a), ("b.py", b)], key)["verdict"]
+nightshade.detect(renamed, key, original=nightshade.Original([("a.py", source)]))["p"]
 nightshade.trace([("a.py", a)], key, ["alice", "bob"])["matches"]
 ```
 

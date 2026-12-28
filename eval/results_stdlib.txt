@@ -1,88 +1,103 @@
 Python 3.12.13, 80 modules
-token.py                     set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-hmac.py                      set   10/10    0.02s  after reformat   10/10   p=9.8e-04
-imaplib.py                   set   60/63    0.16s  after reformat   60/63   p=4.5e-15
-pipes.py                     set   10/13    0.04s  after reformat   10/13   p=4.6e-02
-fnmatch.py                   set   16/16    0.04s  after reformat   16/16   p=1.5e-05
-doctest.py                   set   89/93    0.24s  after reformat   89/93   p=3.1e-22
-plistlib.py                  set   52/55    0.11s  after reformat   52/55   p=7.7e-13
-io.py                        set    3/3     0.00s  after reformat    3/3    p=1.2e-01
-_markupbase.py               set   29/37    0.07s  after reformat   29/37   p=3.8e-04
-_strptime.py                 set   38/38    0.10s  after reformat   38/38   p=3.6e-12
-cProfile.py                  set    3/3     0.01s  after reformat    3/3    p=1.2e-01
-_pydatetime.py               set  146/158   0.28s  after reformat  146/158  p=9.8e-31
-trace.py                     set   17/17    0.06s  after reformat   17/17   p=7.6e-06
-quopri.py                    set   14/14    0.02s  after reformat   14/14   p=6.1e-05
-py_compile.py                set   11/11    0.01s  after reformat   11/11   p=4.9e-04
-smtplib.py                   set   39/39    0.08s  after reformat   39/39   p=1.8e-12
-_aix_support.py              set    6/6     0.01s  after reformat    6/6    p=1.6e-02
-nntplib.py                   set   40/42    0.11s  after reformat   40/42   p=2.1e-10
-cgi.py                       set   45/48    0.08s  after reformat   45/48   p=6.6e-11
-optparse.py                  set   73/76    0.14s  after reformat   73/76   p=9.7e-19
-signal.py                    set    3/3     0.01s  after reformat    3/3    p=1.2e-01
-ntpath.py                    set   49/56    0.10s  after reformat   49/56   p=3.7e-09
-cmd.py                       set   20/22    0.06s  after reformat   20/22   p=6.1e-05
-difflib.py                   set   68/75    0.17s  after reformat   68/75   p=5.8e-14
-posixpath.py                 set   30/30    0.06s  after reformat   30/30   p=9.3e-10
-contextlib.py                set   28/29    0.09s  after reformat   28/29   p=5.6e-08
-turtle.py                    set  132/134   0.41s  after reformat  132/134  p=4.2e-37
-string.py                    set   17/18    0.03s  after reformat   17/18   p=7.2e-05
-getopt.py                    set   14/15    0.02s  after reformat   14/15   p=4.9e-04
-socket.py                    set   41/41    0.09s  after reformat   41/41   p=4.5e-13
-tty.py                       set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-decimal.py                   set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-__hello__.py                 set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-tarfile.py                   set  155/160   0.37s  after reformat  155/160  p=5.8e-40
-_pylong.py                   set   17/17    0.03s  after reformat   17/17   p=7.6e-06
-argparse.py                  set  146/153   0.39s  after reformat  146/153  p=3.1e-35
-stringprep.py                set   11/11    0.03s  after reformat   11/11   p=4.9e-04
-_osx_support.py              set   15/17    0.04s  after reformat   15/17   p=1.2e-03
-antigravity.py               set    1/1     0.00s  after reformat    1/1    p=5.0e-01
-gettext.py                   set   44/46    0.07s  after reformat   44/46   p=1.5e-11
-ast.py                       set   71/73    0.24s  after reformat   71/73   p=2.9e-19
-selectors.py                 set   22/23    0.04s  after reformat   22/23   p=2.9e-06
-zipapp.py                    set    9/9     0.03s  after reformat    9/9    p=2.0e-03
-enum.py                      set  144/153   0.35s  after reformat  144/153  p=9.3e-33
-datetime.py                  set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-opcode.py                    set   13/13    0.02s  after reformat   13/13   p=1.2e-04
-linecache.py                 set   16/17    0.02s  after reformat   16/17   p=1.4e-04
-netrc.py                     set   17/17    0.02s  after reformat   17/17   p=7.6e-06
-pkgutil.py                   set   37/38    0.05s  after reformat   37/38   p=1.4e-10
-typing.py                    set  166/175   0.31s  after reformat  166/175  p=7.6e-39
-subprocess.py                set  137/138   0.31s  after reformat  137/138  p=4.0e-40
-_weakrefset.py               set    7/7     0.02s  after reformat    7/7    p=7.8e-03
-operator.py                  set   12/12    0.03s  after reformat   12/12   p=2.4e-04
-dataclasses.py               set   62/69    0.14s  after reformat   62/69   p=2.1e-12
-genericpath.py               set    1/1     0.00s  after reformat    1/1    p=5.0e-01
-tabnanny.py                  set   12/13    0.03s  after reformat   12/13   p=1.7e-03
-crypt.py                     set   10/10    0.01s  after reformat   10/10   p=9.8e-04
-codecs.py                    set   13/13    0.07s  after reformat   13/13   p=1.2e-04
-platform.py                  set   53/53    0.11s  after reformat   53/53   p=1.1e-16
-csv.py                       set   22/22    0.07s  after reformat   22/22   p=2.4e-07
-profile.py                   set   21/21    0.04s  after reformat   21/21   p=4.8e-07
-_compression.py              set   10/10    0.01s  after reformat   10/10   p=9.8e-04
-fileinput.py                 set   24/24    0.03s  after reformat   24/24   p=6.0e-08
-telnetlib.py                 set   25/25    0.07s  after reformat   25/25   p=3.0e-08
-aifc.py                      set   65/66    0.11s  after reformat   65/66   p=9.1e-19
-_threading_local.py          set    4/4     0.01s  after reformat    4/4    p=6.2e-02
-struct.py                    set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-reprlib.py                   set    9/9     0.02s  after reformat    9/9    p=2.0e-03
-getpass.py                   set    7/7     0.02s  after reformat    7/7    p=7.8e-03
-code.py                      set    8/8     0.02s  after reformat    8/8    p=3.9e-03
-_compat_pickle.py            set    1/1     0.01s  after reformat    1/1    p=5.0e-01
-this.py                      set    2/2     0.00s  after reformat    2/2    p=2.5e-01
-random.py                    set   29/30    0.09s  after reformat   29/30   p=2.9e-08
-ssl.py                       set   70/73    0.13s  after reformat   70/73   p=6.9e-18
-pickle.py                    set  116/124   0.31s  after reformat  116/124  p=5.6e-26
-pydoc.py                     set  154/163   0.55s  after reformat  154/163  p=1.6e-35
-keyword.py                   set    0/0     0.00s  after reformat    0/0    p=1.0e+00
-zipimport.py                 set   27/28    0.07s  after reformat   27/28   p=1.1e-07
-dis.py                       set   29/29    0.10s  after reformat   29/29   p=1.9e-09
-lzma.py                      set   13/13    0.03s  after reformat   13/13   p=1.2e-04
 
-marked: {'files': 80, 'sites': 3063, 'set': 2930, 'not equivalent': 0, 'survived reformat': 2930} (95.7% of sites set)
+                          marked, reformatted                   renamed    renamed, with original
+module                  sites   order       p     sites   order       p     sites   order       p
+token.py                0/0     2/2   1.7e-01     0/0     1/2   8.3e-01     0/0     0/0   1.0e+00
+hmac.py                10/10    8/8   2.3e-07    10/10    4/8   5.6e-03    10/10    8/8   2.3e-07
+imaplib.py             60/63   73/77  2.8e-66    60/63   30/77  1.5e-13    60/63   73/73  1.1e-84
+pipes.py               10/13    9/9   2.4e-07    10/13    2/9   1.9e-01    10/13    9/9   2.4e-07
+fnmatch.py             16/16    4/4   2.1e-06    16/16    1/4   1.8e-04    16/16    4/4   2.1e-06
+doctest.py             89/93   44/46  2.6e-38    89/93   26/47  3.5e-21    89/93   40/40  6.7e-39
+plistlib.py            52/55   39/40  3.7e-33    52/55   20/40  1.3e-11    52/55   39/39  3.7e-34
+io.py                   3/3     0/0   1.2e-01     3/3     0/0   1.2e-01     3/3     0/0   1.2e-01
+_markupbase.py         31/37   11/11  2.7e-11    31/37    6/11  1.3e-04    31/37   11/11  2.7e-11
+_strptime.py           38/38   12/12  1.0e-16    38/38    6/12  6.6e-11    38/38   12/12  1.0e-16
+cProfile.py             3/3     6/7   1.1e-02     3/3     4/8   2.9e-01     3/3     6/6   3.8e-03
+_pydatetime.py        146/158  86/96  1.6e-63   146/158  61/96  4.4e-33   146/158  60/60  5.0e-64
+trace.py               17/17   17/17  6.2e-15    17/17    7/17  9.0e-05    17/17   15/15  6.0e-13
+quopri.py              14/14    7/7   3.2e-08    14/14    3/8   6.3e-04    14/14    7/7   3.2e-08
+py_compile.py          11/11    1/1   2.3e-03    11/11    2/2   8.5e-04    11/11    1/1   2.3e-03
+smtplib.py             39/39   32/33  1.1e-32    39/39   17/33  2.6e-11    39/39   29/29  1.6e-35
+_aix_support.py         6/6     6/6   4.2e-05     6/6     3/6   6.3e-02     6/6     6/6   4.2e-05
+nntplib.py             40/42   47/47  2.5e-60    40/42   19/47  4.8e-09    40/42   47/47  2.5e-60
+cgi.py                 45/48   22/23  2.6e-19    45/48   13/24  6.4e-10    45/48   22/22  6.7e-21
+optparse.py            73/76   78/88  1.5e-50    73/76   45/88  1.8e-17    73/76   75/75  6.3e-62
+signal.py               3/3     2/2   1.0e-01     3/3     2/2   1.0e-01     3/3     1/1   2.4e-01
+ntpath.py              49/56    6/8   7.9e-09    49/56    6/8   7.9e-09    49/56    2/2   1.4e-08
+cmd.py                 20/22   16/16  7.5e-18    20/22   10/16  8.2e-05    20/22   16/16  7.5e-18
+difflib.py             68/75   28/30  1.8e-25    68/75   15/30  1.1e-12    68/75   26/26  2.6e-27
+posixpath.py           30/30    7/15  1.6e-08    30/30    7/15  1.6e-08    30/30    1/1   1.0e-08
+contextlib.py          28/29   14/14  5.2e-15    28/29    6/14  8.8e-07    28/29    9/9   1.9e-11
+turtle.py             132/134 169/172 9.5e-180   132/134  83/172 2.8e-35   132/134 169/169 7.9e-192
+string.py              17/18   11/12  1.9e-08    17/18    4/12  7.5e-04    17/18   11/11  3.9e-10
+getopt.py              14/15    4/5   4.4e-04    14/15    2/5   3.9e-03    14/15    4/4   1.7e-04
+socket.py              41/41   16/16  4.3e-20    41/41    7/16  1.2e-11    41/41   16/16  4.3e-20
+tty.py                  0/0     3/3   4.2e-02     0/0     2/3   5.0e-01     0/0     3/3   4.2e-02
+decimal.py              0/0     0/0   1.0e+00     0/0     0/0   1.0e+00     0/0     0/0   1.0e+00
+__hello__.py            0/0     0/0   1.0e+00     0/0     0/0   1.0e+00     0/0     0/0   1.0e+00
+tarfile.py            154/160  97/101 1.5e-102   154/160  48/101 1.1e-36   154/160  94/94  1.1e-110
+_pylong.py             17/17    9/9   2.1e-09    17/17    5/9   5.1e-05    17/17    8/8   1.2e-08
+argparse.py           146/153  65/75  4.5e-59   146/153  37/75  1.6e-33   146/153  59/59  8.4e-71
+stringprep.py          11/11   11/11  2.1e-08    11/11    5/11  3.5e-03    11/11    3/3   6.5e-04
+_osx_support.py        15/17   15/15  2.1e-12    15/17    9/15  2.4e-03    15/17   15/15  2.1e-12
+antigravity.py          1/1     0/0   5.0e-01     1/1     0/0   5.0e-01     1/1     0/0   5.0e-01
+gettext.py             44/46   27/27  1.1e-26    44/46   13/27  2.9e-10    44/46   25/25  9.2e-25
+ast.py                 71/73  111/111 5.5e-160    71/73   57/111 4.8e-18    71/73  101/101 1.7e-145
+selectors.py           22/23   23/23  6.8e-17    22/23   11/23  2.9e-05    22/23   18/18  1.4e-14
+zipapp.py               9/9     4/4   2.0e-04     9/9     3/5   7.7e-03     9/9     4/4   2.0e-04
+enum.py               144/153  24/24  6.4e-47   144/153  13/24  2.7e-31   144/153  22/22  3.5e-45
+datetime.py             0/0     0/0   1.0e+00     0/0     0/0   1.0e+00     0/0     0/0   1.0e+00
+opcode.py              13/13    4/4   1.5e-05    13/13    2/4   9.7e-04    13/13    1/1   6.5e-04
+linecache.py           16/17    5/5   3.1e-06    16/17    1/5   1.4e-03    16/17    5/5   3.1e-06
+netrc.py               17/17    4/4   3.5e-06    17/17    3/4   2.7e-05    17/17    4/4   3.5e-06
+pkgutil.py             37/38    7/7   1.1e-12    37/38    3/7   2.9e-09    37/38    7/7   1.1e-12
+typing.py             168/175  53/53  7.5e-76   168/175  35/53  1.2e-42   168/175  48/48  1.1e-72
+subprocess.py         137/138  18/19  7.8e-47   137/138   7/19  3.6e-38   137/138  18/18  7.4e-49
+_weakrefset.py          7/7    11/11  5.6e-08     7/7     7/11  1.2e-02     7/7    11/11  5.6e-08
+operator.py            12/12   44/48  2.4e-27    12/12   27/48  3.3e-04    12/12    4/4   6.7e-05
+dataclasses.py         62/69   34/35  5.3e-37    62/69   15/35  5.5e-11    62/69   32/32  4.1e-38
+genericpath.py          1/1    11/13  3.0e-04     1/1     5/13  8.4e-01     1/1    11/11  1.9e-06
+tabnanny.py            12/13    9/9   1.2e-06    12/13    5/10  8.8e-03    12/13    7/7   2.8e-05
+crypt.py               10/10    1/1   4.2e-03    10/10    1/1   4.2e-03    10/10    1/1   4.2e-03
+codecs.py              13/13   44/46  4.3e-24    13/13   25/46  3.6e-04    13/13   21/21  1.6e-13
+platform.py            53/53   30/34  1.2e-25    53/53   13/34  4.1e-15    53/53   29/29  7.7e-31
+csv.py                 22/22    6/6   9.4e-09    22/22    2/6   3.7e-06    22/22    6/6   9.4e-09
+profile.py             21/21   14/20  9.1e-08    21/21   11/20  2.9e-06    21/21   13/13  3.3e-11
+_compression.py        10/10   11/11  2.7e-09    10/10    5/11  6.5e-03    10/10   11/11  2.7e-09
+fileinput.py           24/24   19/19  3.6e-19    24/24   13/19  2.2e-08    24/24   18/18  1.0e-18
+telnetlib.py           25/25   23/23  3.5e-30    25/25   12/23  2.8e-07    25/25   19/19  7.4e-25
+aifc.py                65/66   59/63  9.6e-54    65/66   29/63  3.5e-17    65/66   39/39  3.0e-42
+_threading_local.py     4/4     1/1   1.4e-01     4/4     0/1   2.4e-01     4/4     1/1   1.4e-01
+struct.py               0/0     0/0   1.0e+00     0/0     0/0   1.0e+00     0/0     0/0   1.0e+00
+reprlib.py              9/9    13/13  7.3e-13     9/9     7/13  7.7e-03     9/9    13/13  7.3e-13
+getpass.py              7/7     4/4   6.9e-04     7/7     2/4   3.7e-02     7/7     4/4   6.9e-04
+code.py                 8/8     8/8   3.7e-06     8/8     5/8   9.2e-03     8/8     8/8   3.7e-06
+_compat_pickle.py       1/1     0/0   5.0e-01     1/1     0/0   5.0e-01     1/1     0/0   5.0e-01
+this.py                 2/2     0/0   2.5e-01     2/2     0/0   2.5e-01     2/2     0/0   2.5e-01
+random.py              29/30   23/27  8.7e-15    29/30   13/27  3.9e-07    29/30   22/22  2.5e-19
+ssl.py                 70/73   48/48  4.8e-50    70/73   22/48  2.4e-16    70/73   39/39  6.8e-40
+pickle.py             116/124  33/33  6.4e-40   116/124  24/33  2.8e-27   116/124  29/29  1.7e-37
+pydoc.py              154/163  84/89  5.9e-76   154/163  45/89  6.6e-34   154/163  77/77  1.4e-81
+keyword.py              0/0     0/0   1.0e+00     0/0     0/0   1.0e+00     0/0     0/0   1.0e+00
+zipimport.py           27/28   18/19  1.5e-14    27/28    7/19  1.8e-06    27/28   16/16  6.8e-16
+dis.py                 29/29   23/23  2.1e-22    29/29   11/23  2.9e-08    29/29   22/22  2.4e-21
+lzma.py                13/13   12/12  1.5e-11    13/13    4/12  1.2e-03    13/13   12/12  1.5e-11
+
+  files                            80
+  sites                            3063
+  set                              2933
+  functions moved                  1787
+  not equivalent                   0
+  sites after reformat             2933
+  pairs                            1822
+  pairs in order after reformat    1840
+  detected after reformat          64
+  ... then renamed                 48
+  ... then renamed, with original  64
 
 unmarked code, 2000 unrelated keys, share reaching p < 0.05 and p < 0.001:
-  one file at a time        2.977%   0.045%
-  all files, as reported    3.450%   0.050%
-  all files, naive count   22.100%   8.300%  (not used: repeated ids are not independent)
+  one file at a time                                  2.153%   0.029%
+  all files together                                  1.050%   0.000%
+  one file at a time, marked copy as original         2.040%   0.020%
+  all files together, marked copy as original         1.100%   0.000%
+  if repeated ids counted as independent (not used)  22.100%   8.300%

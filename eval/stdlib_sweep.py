@@ -2,28 +2,30 @@
 
     python3 eval/stdlib_sweep.py [number of modules]    # default 80
 
-Marks each module and checks that it compiles, is equivalent, and keeps its
-bits through a full reformat. Then checks that unmarked code is not flagged:
-file by file, and with all files pooled, under many unrelated keys.
+Marks each module and checks that it compiles, is equivalent, and keeps its mark
+through a full reformat and through renaming every identifier. Then checks that
+unmarked code is not flagged, with the detector as shipped and many unrelated keys.
 """
 
 import ast
 import os
 import random
 import sys
-import time
 import warnings
 from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from nightshade import detect, embed
-from nightshade.core import active, collect_sites, key_bit
-from nightshade.stats import binom_pvalue, combine, majority_votes
+from nightshade import Original, detect, embed
+from nightshade.attacks import rename
+from nightshade.core import key_bit
+from nightshade.detection import _score_files, read_files
+from nightshade.stats import binom_pvalue
 
 KEY = "uet-2026-demo-key"
 NULL_KEYS = 2000
+LIMITS = (0.05, 1e-3)
 
 
 def modules(limit):
@@ -38,54 +40,71 @@ def modules(limit):
         yield path.name, src
 
 
+def cell(r):
+    order = r["order"]
+    return f"{r['k']:3d}/{r['n']:<3d} {order['in_order']:3d}/{order['pairs']:<3d} {r['p']:7.1e}"
+
+
 def sweep(files):
     total = Counter()
+    print(
+        f"\n{'':22}{'marked, reformatted':>23}   {'renamed':>23}   {'renamed, with original':>23}"
+    )
+    print(f"{'module':22}" + "   ".join([f"{'sites':>7} {'order':>7} {'p':>7}"] * 3))
     for name, src in files:
-        start = time.perf_counter()
         r = embed(src, KEY)
-        seconds = time.perf_counter() - start
-        compile(r["marked"], name, "exec", dont_inherit=True)
-        after = detect(ast.unparse(ast.parse(r["marked"])), KEY, with_control=False)
+        marked = r["marked"]
+        compile(marked, name, "exec", dont_inherit=True)
+        after = detect(ast.unparse(ast.parse(marked)), KEY, with_control=False)
+        renamed = rename(marked)
+        by_name = detect(renamed, KEY, with_control=False)
+        known = detect(renamed, KEY, with_control=False, original=Original([(name, src)]))
         total["files"] += 1
         total["sites"] += r["n_sites"]
         total["set"] += r["n_set"]
+        total["functions moved"] += r["order"]["moved"]
         total["not equivalent"] += not r["equivalent"]
-        total["survived reformat"] += after["k"]
-        print(
-            f"{name:28s} set {r['n_set']:4d}/{r['n_sites']:<4d} {seconds:5.2f}s  "
-            f"after reformat {after['k']:4d}/{after['n']:<4d} p={after['p']:.1e}"
-        )
-    print("\nmarked:", dict(total), f"({total['set'] / total['sites']:.1%} of sites set)")
+        total["sites after reformat"] += after["k"]
+        total["pairs"] += r["order"]["pairs"]
+        total["pairs in order after reformat"] += after["order"]["in_order"]
+        enough = r["order"]["pairs"] and after["detected"]
+        total["detected after reformat"] += enough
+        total["... then renamed"] += enough and by_name["detected"]
+        total["... then renamed, with original"] += enough and known["detected"]
+        print(f"{name[:21]:22}{cell(after)}   {cell(by_name)}   {cell(known)}")
+    print()
+    for what, n in total.items():
+        print(f"  {what:32} {n}")
 
 
 def false_positives(files):
     """How often unrelated keys reach a threshold on unmarked code."""
-    evidence = [[(s.sid, s.bit) for s in active(collect_sites(ast.parse(src)))] for _, src in files]
-    evidence = [e for e in evidence if e]
-    votes = majority_votes(evidence)
-    single, tree, naive = Counter(), Counter(), Counter()
+    marked = Original([(name, embed(src, KEY)["marked"]) for name, src in files])
+    print(f"\nunmarked code, {NULL_KEYS} unrelated keys, share reaching p < 0.05 and p < 0.001:")
+    for label, original in (("", None), (", marked copy as original", marked)):
+        evidence = read_files(files, original)
+        testable = [bool(f.votes or f.order) for f in evidence.found]
+        single, tree = Counter(), Counter()
+        for i in range(NULL_KEYS):
+            out, rows = _score_files(f"unrelated-{i}".encode(), evidence)
+            for limit in LIMITS:
+                single[limit] += sum(r["p"] < limit for r in rows)
+                tree[limit] += out["p"] < limit
+        report(f"one file at a time{label}", single, NULL_KEYS * sum(testable))
+        report(f"all files together{label}", tree, NULL_KEYS)
+    naive = Counter()
+    votes = [vote for f in read_files(files).found for vote in f.votes]
     for i in range(NULL_KEYS):
         key = f"unrelated-{i}".encode()
-        bits = {sid: key_bit(key, sid) for e in evidence for sid, _ in e}
-        ks = [sum(bits[sid] == bit for sid, bit in e) for e in evidence]
-        ps = [binom_pvalue(k, len(e)) for k, e in zip(ks, evidence, strict=True)]
-        pooled = binom_pvalue(sum(bits[sid] == bit for sid, bit in votes), len(votes))
-        for limit in (0.05, 1e-3):
-            single[limit] += sum(p < limit for p in ps)
-            tree[limit] += combine(pooled, ps) < limit
-            naive[limit] += binom_pvalue(sum(ks), sum(map(len, evidence))) < limit
-    n_single = NULL_KEYS * len(evidence)
-    print(f"\nunmarked code, {NULL_KEYS} unrelated keys, share reaching p < 0.05 and p < 0.001:")
-    print(
-        f"  one file at a time       {single[0.05] / n_single:7.3%}  {single[1e-3] / n_single:7.3%}"
-    )
-    print(
-        f"  all files, as reported   {tree[0.05] / NULL_KEYS:7.3%}  {tree[1e-3] / NULL_KEYS:7.3%}"
-    )
-    print(
-        f"  all files, naive count   {naive[0.05] / NULL_KEYS:7.3%}  {naive[1e-3] / NULL_KEYS:7.3%}"
-        "  (not used: repeated ids are not independent)"
-    )
+        bits = {sid: key_bit(key, sid) for sid, _ in votes}
+        p = binom_pvalue(sum(bits[sid] == bit for sid, bit in votes), len(votes))
+        for limit in LIMITS:
+            naive[limit] += p < limit
+    report("if repeated ids counted as independent (not used)", naive, NULL_KEYS)
+
+
+def report(label, hits, n):
+    print(f"  {label:50} {hits[0.05] / n:7.3%}  {hits[1e-3] / n:7.3%}", flush=True)
 
 
 def main():
