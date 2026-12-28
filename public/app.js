@@ -8,6 +8,7 @@
     { id: 'reformat', label: 'Reformat (ast)', desc: 'Re-rendered through ast, as black/ruff would' },
     { id: 'rename', label: 'Rename identifiers', desc: 'Every local name replaced' },
     { id: 'strip', label: 'Strip comments & docstrings', desc: 'All comments and docstrings removed' },
+    { id: 'sort', label: 'Sort functions', desc: 'Neighbouring functions put in alphabetical order' },
     { id: 'gemini', label: 'Gemini rewrite', desc: 'An LLM asked to rewrite the code' }
   ];
   var LABEL = {};
@@ -278,6 +279,7 @@
         txt.textContent = 'Gemini not configured';
         pill.title = 'Server is up. The Gemini attack needs a Gemini API key on the server.';
         $('#gemini-tag').hidden = false;
+        renderAttackTable();
       }
     }, function () {
       pill.className = 'pill bad';
@@ -322,13 +324,15 @@
       $('#ver-src').value = r.marked;
       if (!state.verKeyTouched) $('#ver-key').value = key;
       resetAttacks();
-      toast('Fingerprint embedded: ' + (r.n_set != null ? r.n_set : '?') + ' bits across ' + (r.n_sites != null ? r.n_sites : '?') + ' sites.', 'ok');
+      toast('Fingerprint embedded: ' + kn(r.n_set, r.n_sites) + ' sites set, ' + orderOf(r).moved + ' functions moved.', 'ok');
       return true;
     }).catch(function (e) {
       toast('Embed failed: ' + e.message, 'err');
       return false;
     }).then(function (ok) { setBusy(btn, false); return ok; });
   }
+
+  function orderOf(r) { return (r && r.order) || { pairs: 0, in_order: 0, moved: 0, p: 1 }; }
 
   function embedChipMap() {
     var e = state.embed;
@@ -367,8 +371,8 @@
     var e = state.embed;
     $('#copy-marked').disabled = false;
     $('#marked-meta').textContent = splitLines(e.marked).length + ' lines';
-    $('#t-sites').textContent = e.n_sites != null ? e.n_sites : '\u2014';
-    $('#t-bits').textContent = e.n_set != null ? e.n_set : '\u2014';
+    $('#t-sites').textContent = kn(e.n_set, e.n_sites);
+    $('#t-moved').textContent = orderOf(e).moved;
     $('#t-flipped').textContent = e.n_flipped != null ? e.n_flipped : '\u2014';
     var tile = $('#t-eq-tile');
     if (e.equivalent === true) { tile.className = 'tile good'; $('#t-eq').textContent = 'Verified \u2713'; }
@@ -422,7 +426,7 @@
       if (!state.selected || state.selected === id) state.selected = id;
     }).catch(function (e) {
       var msg = e.message;
-      if (id === 'gemini' && state.health && state.health.gemini === false) msg = 'Gemini is not configured on the server. ' + msg;
+      if (id === 'gemini' && geminiOff()) msg = 'Gemini is not configured on the server. ' + msg;
       state.results[id] = { status: 'error', input: code, error: msg };
       toast(LABEL[id] + ' failed: ' + msg, 'err');
     }).then(function () {
@@ -432,11 +436,14 @@
     });
   }
 
+  function geminiOff() { return !!state.health && state.health.gemini === false; }
+  function runnable() { return ATTACKS.filter(function (a) { return !(a.id === 'gemini' && geminiOff()); }); }
+
   function runAll() {
     if (!$('#atk-src').value.trim()) { toast('There is no code to attack. Embed a fingerprint first.', 'err'); return Promise.resolve(); }
     state.selected = null;
     $('#atk-viewer').hidden = true;
-    return Promise.all(ATTACKS.map(function (a) { return runAttack(a.id); })).then(function () {
+    return Promise.all(runnable().map(function (a) { return runAttack(a.id); })).then(function () {
       var s = survival();
       if (s.done) toast('Fingerprint survived ' + s.survived + ' of ' + s.done + ' attacks at p < 0.001.', s.survived ? 'ok' : 'info');
     });
@@ -464,7 +471,7 @@
 
   function renderSummary() {
     var s = survival(), el = $('#atk-summary');
-    var total = s.attempted ? s.done : ATTACKS.length;
+    var total = s.attempted ? s.done : runnable().length;
     var failNote = s.failed.length ? ' \u00b7 ' + s.failed.length + ' could not run (' + esc(s.failed.join(', ')) + ')' : '';
     var head, sub;
     if (!s.attempted) {
@@ -498,16 +505,16 @@
       var r = state.results[a.id];
       var name = '<b>' + esc(a.label) + '</b>';
       var dash = '<td class="num muted">\u2014</td>';
-      if (!r) return '<tr><td>' + name + '</td>' + dash + dash + dash + dash + '<td><span class="badge none">Not run</span></td>' + dash + '</tr>';
-      if (r.status === 'pending') return '<tr><td>' + name + '</td>' + dash + dash + dash + dash + '<td><span class="badge run"><span class="spin"></span>Running</span></td>' + dash + '</tr>';
-      if (r.status === 'error') return '<tr><td>' + name + '</td>' + dash + dash + dash + dash + '<td><span class="badge err" title="' + esc(r.error) + '">Failed</span></td>' + dash + '</tr>';
+      if (!r) return '<tr><td>' + name + '</td>' + dash + dash + dash + '<td><span class="badge none">' + (a.id === 'gemini' && geminiOff() ? 'Not set up' : 'Not run') + '</span></td>' + dash + '</tr>';
+      if (r.status === 'pending') return '<tr><td>' + name + '</td>' + dash + dash + dash + '<td><span class="badge run"><span class="spin"></span>Running</span></td>' + dash + '</tr>';
+      if (r.status === 'error') return '<tr><td>' + name + '</td>' + dash + dash + dash + '<td><span class="badge err" title="' + esc(r.error) + '">Failed</span></td>' + dash + '</tr>';
       var d = r.data.detect, c = d.control || {};
       var sel = state.selected === a.id ? ' sel' : '';
       return '<tr class="click' + sel + '" tabindex="0" data-row="' + a.id + '" aria-label="Show code after ' + esc(a.label) + '">' +
-        '<td>' + name + '</td><td class="num">' + esc(d.n) + '</td><td class="num">' + esc(d.k) + '</td>' +
-        '<td class="num">' + pct(d.k, d.n) + '</td><td class="num">' + fmtP(d.p) + '</td>' +
+        '<td>' + name + '</td><td class="num">' + kn(d.k, d.n) + '</td><td class="num">' + kn(orderOf(d).in_order, orderOf(d).pairs) + '</td>' +
+        '<td class="num">' + fmtP(d.p) + '</td>' +
         '<td>' + verdictBadge(d.p, d.verdict) + '</td>' +
-        '<td class="num muted" title="' + esc(ctlTip(c)) + '">' + kn(c.k, c.n) + ' \u00b7 ' + pct(c.k, c.n) + '</td></tr>';
+        '<td class="num muted" title="' + esc(ctlTip(c)) + '">' + share(c.frac_p05) + '</td></tr>';
     }).join('');
     renderSummary();
   }
@@ -520,9 +527,10 @@
     $('#viewer-title').textContent = 'After: ' + LABEL[id];
     $('#viewer-meta').innerHTML =
       '<span>Model <b>' + esc(r.data.model || (id === 'gemini' ? 'gemini' : 'local')) + '</b></span>' +
-      '<span>Matches <b>' + kn(d.k, d.n) + '</b></span>' +
+      '<span>Spelling <b>' + kn(d.k, d.n) + '</b></span>' +
+      '<span>Order <b>' + kn(orderOf(d).in_order, orderOf(d).pairs) + '</b></span>' +
       '<span>p <b>' + fmtP(d.p) + '</b></span>' +
-      '<span>Wrong keys, median <b>' + kn(c.k, c.n) + ' (' + pct(c.k, c.n) + ')</b></span>';
+      '<span>Wrong keys at p &lt; 0.05 <b>' + share(c.frac_p05) + '</b></span>';
     var chips = groupBy(d.sites, function (s) {
       return { cls: s.match ? 'm' : 'x', text: s.kind || 'S', title: (s.kind_name || s.kind || 'site') + ' \u00b7 ' + (s.match ? 'matches the key' : 'does not match the key') };
     });
@@ -556,6 +564,8 @@
     }).then(function () { setBusy(btn, false); });
   }
 
+  function share(x) { return typeof x === 'number' ? (100 * x).toFixed(1) + '%' : '\u2014'; }
+
   function barHtml(k, n, sites, cls) {
     k = num(k); n = num(n);
     var inner;
@@ -563,15 +573,15 @@
       inner = sites.map(function (s) {
         return '<span class="sg' + (s.match ? ' m' : '') + '" title="Line ' + esc(s.line) + ': ' + esc(s.kind_name || s.kind || 'site') + (s.match ? ' (match)' : ' (no match)') + '"></span>';
       }).join('');
-      return '<div class="bar ' + cls + '" role="img" aria-label="' + k + ' of ' + n + ' sites match">' + inner + '<span class="chance" title="Chance level: 50%"></span></div>';
+      return '<div class="bar ' + cls + '" role="img" aria-label="' + k + ' of ' + n + ' match">' + inner + '<span class="chance" title="Chance level: 50%"></span></div>';
     }
     var w = n > 0 && !isNaN(k) ? Math.max(0, Math.min(100, 100 * k / n)) : 0;
-    return '<div class="bar ' + cls + '" role="img" aria-label="' + (isNaN(k) ? 0 : k) + ' of ' + (isNaN(n) ? 0 : n) + ' sites match" style="gap:0"><span class="fill" style="width:' + w.toFixed(2) + '%"></span><span class="rest"></span><span class="chance" title="Chance level: 50%"></span></div>';
+    return '<div class="bar ' + cls + '" role="img" aria-label="' + (isNaN(k) ? 0 : k) + ' of ' + (isNaN(n) ? 0 : n) + ' match" style="gap:0"><span class="fill" style="width:' + w.toFixed(2) + '%"></span><span class="rest"></span><span class="chance" title="Chance level: 50%"></span></div>';
   }
 
   function ctlTip(c) {
     if (!c || typeof c.frac_p05 !== 'number') return 'Same detector, wrong key: p = ' + fmtP(c && c.p);
-    return 'Median of ' + c.keys + ' wrong keys (p = ' + fmtP(c.p) + '). ' + (100 * c.frac_p05).toFixed(1) + '% of wrong keys reach p < 0.05; chance predicts 5%. Best wrong key: ' + c.k_max + '/' + c.n + '.';
+    return 'Median of ' + c.keys + ' wrong keys (p = ' + fmtP(c.p) + '). ' + (100 * c.frac_p05).toFixed(1) + '% of wrong keys reach p < 0.05; chance predicts 5%.';
   }
 
   function renderVerdict(r) {
@@ -580,8 +590,10 @@
     var title = typeof r.verdict === 'string' && r.verdict.trim() ? r.verdict.trim() : fallback;
     title = title.charAt(0).toUpperCase() + title.slice(1);
     var explain;
-    if (!(num(r.n) > 0)) explain = 'No fingerprint sites were found in this code, so there is nothing to test.';
-    else if (c === 'ok') explain = 'If this code were unrelated to yours, the chance of matching your key this well is <strong>' + esc(odds(r.p)) + '</strong>. Wrong keys, as expected, sit near 50%.';
+    var order = orderOf(r);
+    if (!(num(r.n) > 0) && !order.pairs) explain = 'This code has nothing that could carry a fingerprint, so there is nothing to test.';
+    else if (/^too little/.test(r.verdict || '')) explain = 'Even a perfect copy of this code could not reach p &lt; 0.001. Check a longer file, or the whole project with the command line tool.';
+    else if (c === 'ok') explain = 'If this code were unrelated to yours, the chance of matching your key this well is <strong>' + esc(odds(r.p)) + '</strong>.' + (order.pairs && order.p < 1e-3 && !(r.site_p < 0.05) ? ' The spelling was rewritten, but the functions still stand in the order your key gave them.' : '');
     else if (c === 'warn') explain = 'Some agreement with your key, but not enough to rule out chance with confidence. More sites, or a less rewritten copy, would settle it.';
     else explain = 'The agreement with your key looks like chance. Either this code was not derived from your marked code, or the key is different.';
     var sites = Array.isArray(r.sites) ? r.sites.slice().sort(function (a, b) { return (a.line || 0) - (b.line || 0); }) : [];
@@ -594,15 +606,17 @@
         '<div class="vh">' + verdictBadge(r.p, null).replace('Survived', 'Detected').replace('Not detected', 'Inconclusive') + '<h3>' + esc(title) + '</h3></div>' +
         '<div class="metrics">' +
           '<div class="metric"><b>' + kn(r.k, r.n) + '</b><span>sites match your key</span></div>' +
-          '<div class="metric"><b>' + pct(r.k, r.n) + '</b><span>match rate (chance is 50%)</span></div>' +
+          '<div class="metric"><b>' + kn(order.in_order, order.pairs) + '</b><span>function pairs in your key\u2019s order</span></div>' +
           '<div class="metric"><b>' + fmtP(r.p) + '</b><span>p-value</span></div>' +
         '</div>' +
-        '<div class="barlbl"><span>Your key</span><span><b>' + kn(r.k, r.n) + '</b> matched</span></div>' +
+        '<div class="barlbl"><span>Spelling</span><span><b>' + pct(r.k, r.n) + '</b> \u00b7 p ' + fmtP(r.site_p) + '</span></div>' +
         barHtml(r.k, r.n, sites, c === 'ok' ? 'ok' : '') +
-        '<div class="legend"><span><i style="background:' + (c === 'ok' ? '#16a34a' : '#57534e') + '"></i>matched site</span><span><i style="background:#e7e5e4;border:1px solid #d6d3d1"></i>unmatched site</span><span><i style="background:none;border-left:2px dashed #1c1917;border-radius:0;width:2px"></i>chance (50%)</span></div>' +
-        '<div class="control"><div class="barlbl"><span>Control: same code, ' + (ctl.keys ? esc(ctl.keys.toLocaleString()) + ' wrong keys (median)' : 'wrong key') + '</span><span><b>' + kn(ctl.k, ctl.n) + '</b> \u00b7 ' + pct(ctl.k, ctl.n) + ' \u00b7 p ' + fmtP(ctl.p) + '</span></div>' +
+        '<div class="barlbl"><span>Function order</span><span><b>' + pct(order.in_order, order.pairs) + '</b> \u00b7 p ' + fmtP(order.p) + '</span></div>' +
+        barHtml(order.in_order, order.pairs, null, c === 'ok' ? 'ok' : '') +
+        '<div class="legend"><span><i style="background:' + (c === 'ok' ? '#16a34a' : '#57534e') + '"></i>matches your key</span><span><i style="background:#e7e5e4;border:1px solid #d6d3d1"></i>does not match</span><span><i style="background:none;border-left:2px dashed #1c1917;border-radius:0;width:2px"></i>chance (50%)</span></div>' +
+        '<div class="control"><div class="barlbl"><span>Control: same code, ' + (ctl.keys ? esc(ctl.keys.toLocaleString()) + ' wrong keys (median)' : 'wrong key') + '</span><span><b>' + kn(ctl.k, ctl.n) + '</b> sites \u00b7 <b>' + kn(ctl.in_order, ctl.pairs) + '</b> order \u00b7 p ' + fmtP(ctl.p) + '</span></div>' +
           barHtml(ctl.k, ctl.n, null, 'thin') +
-          (typeof ctl.frac_p05 === 'number' ? '<div class="ctrlnote" style="margin-top:8px">' + esc((100 * ctl.frac_p05).toFixed(1)) + '% of wrong keys reach p &lt; 0.05 (chance predicts 5%). Best wrong key: ' + kn(ctl.k_max, ctl.n) + '.</div>' : '') + '</div>' +
+          (typeof ctl.frac_p05 === 'number' ? '<div class="ctrlnote" style="margin-top:8px">' + esc((100 * ctl.frac_p05).toFixed(1)) + '% of wrong keys reach p &lt; 0.05 (chance predicts 5%).</div>' : '') + '</div>' +
         '<p class="explain">' + explain + '</p>' +
         (rows ? '<details class="sites"><summary>Per-site evidence (' + sites.length + ')</summary><div class="tblwrap scrolltbl" style="margin-top:8px"><table class="tbl"><thead><tr><th>Line</th><th>Kind</th><th>Bit found</th><th>Key bit</th><th>Match</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>' : '') +
       '</div>';

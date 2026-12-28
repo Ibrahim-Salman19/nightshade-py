@@ -158,3 +158,36 @@ def test_module_entry_point():
         main(["--version"])
     assert exc.value.code == 0
     assert cli.__version__
+
+
+def test_a_leaked_copy_names_its_recipient(tree, tmp_path, capsys):
+    copies = {}
+    for name in ("Alice", "Bob"):
+        copies[name] = tmp_path / name
+        out = str(copies[name])
+        assert main(["embed", str(tree), "--out", out, "--recipient", name]) == 0
+        assert name in capsys.readouterr().out
+    listed = tmp_path / "team.txt"
+    listed.write_text("# who has a copy\nAlice\n\nBob\nCarol\n", encoding="utf-8")
+    argv = ["trace", str(copies["Bob"]), "--recipients", str(listed)]
+    assert main([*argv, "--exit-code"]) == 0
+    assert "copy given to: Bob" in capsys.readouterr().out
+    assert main([*argv, "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["matches"] == ["Bob"]
+    assert next(r["recipient"] for r in report["recipients"]) == "Bob"
+    assert [s["file"] for s in report["skipped"]] == [str(copies["Bob"] / "py2.py")]
+
+    assert main(["trace", str(tree), "--recipient", "Alice", "--exit-code"]) == 1
+    assert "none of them" in capsys.readouterr().out
+    assert main(["detect", str(copies["Bob"]), "--recipient", "Bob", "--exit-code"]) == 0
+    assert main(["detect", str(copies["Bob"]), "--exit-code"]) == 1  # not marked with the main key
+    assert "no recipients" in fails(capsys, "trace", str(tree))
+    assert "empty" in fails(capsys, "embed", str(tree), "--recipient", " ")
+
+
+def test_keep_order(tree, capsys):
+    assert main(["embed", str(tree), "--dry-run", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["n_moved"] > 5
+    assert main(["embed", str(tree), "--dry-run", "--json", "--keep-order"]) == 0
+    assert json.loads(capsys.readouterr().out)["n_moved"] == 0

@@ -7,6 +7,7 @@ the syntax tree; nothing here ever runs the code.
   like a very aggressive formatter.
 * ``strip``: remove docstrings, then unparse.
 * ``rename``: consistently rename user-defined identifiers to v1, v2, ...
+* ``sort``: put neighbouring functions in alphabetical order.
 """
 
 from __future__ import annotations
@@ -14,7 +15,10 @@ from __future__ import annotations
 import ast
 import builtins
 
-__all__ = ["ATTACKS", "reformat", "rename", "strip"]
+from .order import reorder
+from .text import Text, read
+
+__all__ = ["ATTACKS", "reformat", "rename", "sort_functions", "strip"]
 
 _BUILTINS = frozenset(dir(builtins)) | {"self", "cls", "__class__"}
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -271,4 +275,13 @@ def rename(code: str) -> str:
     return ast.unparse(tree)
 
 
-ATTACKS = {"reformat": reformat, "strip": strip, "rename": rename}
+# --------------------------------------------------------------------------- #
+# sort
+# --------------------------------------------------------------------------- #
+def sort_functions(code: str) -> str:
+    """Put neighbouring functions and methods in alphabetical order."""
+    src, tree = read(code)
+    return reorder(Text(src, tree), tree, lambda fid: fid.rsplit("|", 1)[-1])[0]
+
+
+ATTACKS = {"reformat": reformat, "strip": strip, "rename": rename, "sort": sort_functions}

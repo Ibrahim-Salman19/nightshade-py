@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import secrets
+import unicodedata
 
 # HMAC-SHA256 replaces a key longer than its 64-byte block with sha256(key).
 # That digest is exactly the public commitment, so publishing the commitment of
@@ -44,6 +46,19 @@ def marking_key_bytes(key: str) -> bytes:
 def commitment(key: str) -> str:
     """sha256(key): publish it when you mark code to show which key you held."""
     return hashlib.sha256(marking_key_bytes(key)).hexdigest()
+
+
+def recipient_key(master: str, recipient: str) -> str:
+    """The key for one recipient's copy, derived from your master key.
+
+    It says nothing about the master key or about any other recipient's key, so
+    one of them can be shown as proof without giving the rest away.
+    """
+    name = unicodedata.normalize("NFC", recipient.strip())
+    if not name:
+        raise InvalidKey("the recipient's name is empty")
+    label = "recipient|" + name
+    return hmac.new(marking_key_bytes(master), label.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def is_weak(key: str) -> bool:

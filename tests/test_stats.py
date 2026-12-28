@@ -6,7 +6,7 @@ import random
 import pytest
 
 from nightshade import detect_many, embed
-from nightshade.stats import binom_pvalue, combine, critical_k, majority_votes, verdict
+from nightshade.stats import binom_pvalue, combine, majority_votes, verdict
 
 
 def reference(k, n):
@@ -22,16 +22,9 @@ def test_binomial_tail_is_exact():
     assert binom_pvalue(3000, 3000) == 0.0  # below the smallest float, not an error
 
 
-def test_critical_k_is_the_threshold():
-    for n in range(200):
-        k = critical_k(n, 20)
-        assert k == n + 1 or binom_pvalue(k, n) < 0.05
-        assert k == 0 or binom_pvalue(k - 1, n) >= 0.05
-
-
 def test_verdict_needs_enough_sites():
-    assert verdict(0.0, 7) == "too few sites to decide"
-    assert "very strong" in verdict(1e-9, 30)
+    assert verdict(0.0, best=2**-9) == "too little code to decide"
+    assert "very strong" in verdict(1e-9, best=2**-30)
 
 
 def test_majority_votes_count_each_id_once():

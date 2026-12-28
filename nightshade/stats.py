@@ -8,14 +8,14 @@ exact whatever the coding style of the file under test.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from functools import lru_cache
 
-MIN_SITES = 8  # below this even a perfect match is weak evidence
 P_STRONG = 1e-3  # "detected"
 P_VERY_STRONG = 1e-6
 P_WEAK = 0.05
-WEAK_ONE_IN = 20  # P_WEAK as an exact fraction
 
 # One piece of evidence: (site id, the bit the code spells there).
 Evidence = tuple[str, int]
@@ -39,21 +39,92 @@ def binom_pvalue(k: int, n: int) -> float:
     return total / (1 << n)
 
 
-def critical_k(n: int, one_in: int) -> int:
-    """The smallest k with P(X >= k) < 1/one_in, or n + 1 if there is none."""
-    k, coeff, tail = n + 1, 1, 0  # tail is P(X >= k) in units of 2**-n
-    while k > 0:
-        tail += coeff
-        if tail * one_in >= 1 << n:
-            break
-        k -= 1
-        coeff = coeff * k // (n - k + 1)
-    return k
+# --------------------------------------------------------------------------- #
+# order: how many neighbours stand in the key's order
+# --------------------------------------------------------------------------- #
+MAX_SEQUENCE = 200  # longer sequences are cut, which loses one pair per cut
+_EXACT_LIMIT = 400  # functions; beyond this a tight upper bound is used
 
 
-def verdict(p: float, n: int) -> str:
-    if n < MIN_SITES:
-        return "too few sites to decide"
+@lru_cache(maxsize=MAX_SEQUENCE + 1)
+def _eulerian(n: int) -> tuple[int, ...]:
+    """How many permutations of n items have 0, 1, ... n - 1 descents."""
+    row = [1]
+    for m in range(2, n + 1):
+        row = [
+            (d + 1) * (row[d] if d < m - 1 else 0) + (m - d) * (row[d - 1] if d else 0)
+            for d in range(m)
+        ]
+    return tuple(row)
+
+
+def order_pvalue(in_order: int, sizes: Sequence[int]) -> float:
+    """P(at least this many neighbours in order) for random orders of the given sizes.
+
+    Under a key that is not the marking key every order of a sequence is equally
+    likely, so descents follow the Eulerian numbers, whatever the code. Counting
+    descents rather than comparing all pairs forgives local damage: an inserted
+    or renamed function, or two regions run together, costs one descent at most.
+    """
+    sizes = [n for n in sizes if n > 1]
+    descents = sum(n - 1 for n in sizes) - in_order
+    if not sizes or in_order <= 0:
+        return 1.0
+    if descents < 0:
+        return 0.0
+    if sum(sizes) > _EXACT_LIMIT:
+        return _order_bound(descents, sizes)
+    poly, total = [1], 1
+    for n in sizes:
+        row = _eulerian(n)
+        poly = [
+            sum(poly[i] * row[d - i] for i in range(max(0, d - n + 1), min(d + 1, len(poly))))
+            for d in range(min(descents + 1, len(poly) + n - 1))
+        ]
+        total *= math.factorial(n)
+    return sum(poly) / total
+
+
+@lru_cache(maxsize=MAX_SEQUENCE + 1)
+def _descent_law(n: int) -> tuple[float, ...]:
+    total = math.factorial(n)
+    return tuple(c / total for c in _eulerian(n))
+
+
+def _order_bound(descents: int, sizes: Sequence[int]) -> float:
+    """Chernoff's bound on the same probability: never too small, and quick."""
+    groups = Counter(sizes)
+
+    def log_bound(t: float) -> float:
+        z = math.exp(-t)
+        out = t * descents
+        for n, times in groups.items():
+            value = 0.0
+            for c in reversed(_descent_law(n)):
+                value = value * z + c
+            out += times * math.log(value)
+        return out
+
+    low, high = 0.0, 40.0
+    for _ in range(80):  # log_bound is convex in t
+        a, b = low + (high - low) / 3, high - (high - low) / 3
+        if log_bound(a) < log_bound(b):
+            high = b
+        else:
+            low = a
+    return min(1.0, math.exp(min(0.0, log_bound((low + high) / 2))))
+
+
+def fisher(p: float, q: float) -> float:
+    """One p-value from two independent ones (Fisher's method)."""
+    x = p * q
+    return min(1.0, x * (1.0 - math.log(x))) if x > 0 else 0.0
+
+
+def verdict(p: float, best: float) -> str:
+    """The conclusion in words. ``best`` is the p-value a perfect copy would get."""
+    if best >= P_STRONG:
+        return "too little code to decide"
     if p < P_VERY_STRONG:
         return "watermark present (very strong evidence)"
     if p < P_STRONG:
@@ -63,8 +134,8 @@ def verdict(p: float, n: int) -> str:
     return "no evidence of this watermark"
 
 
-def detected(p: float, n: int) -> bool:
-    return n >= MIN_SITES and p < P_STRONG
+def detected(p: float) -> bool:
+    return p < P_STRONG
 
 
 def majority_votes(files: Iterable[Sequence[Evidence]]) -> list[Evidence]:

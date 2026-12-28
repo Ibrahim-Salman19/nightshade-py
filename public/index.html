@@ -62,7 +62,7 @@
       <div class="sec-head">
         <div class="grow">
           <h2 id="protect-h">Protect</h2>
-          <p>Each site where Python has two equivalent spellings carries one bit chosen by your key.</p>
+          <p>Your key picks between equivalent spellings, and sets the order of neighbouring functions.</p>
         </div>
       </div>
       <div class="grid2">
@@ -104,9 +104,9 @@
       </div>
 
       <div class="tiles" id="tiles" aria-live="polite">
-        <div class="tile"><div class="k">Sites found</div><div class="v" id="t-sites">–</div><div class="d">places with two equivalent spellings</div></div>
-        <div class="tile"><div class="k">Bits set</div><div class="v" id="t-bits">–</div><div class="d">keyed by HMAC-SHA256</div></div>
-        <div class="tile"><div class="k">Rewrites applied</div><div class="v" id="t-flipped">–</div><div class="d">sites whose spelling changed</div></div>
+        <div class="tile"><div class="k">Sites set to your key</div><div class="v" id="t-sites">–</div><div class="d">places with two equivalent spellings</div></div>
+        <div class="tile"><div class="k">Spellings changed</div><div class="v" id="t-flipped">–</div><div class="d">the rest already matched</div></div>
+        <div class="tile"><div class="k">Functions moved</div><div class="v" id="t-moved">–</div><div class="d">into the order your key gives</div></div>
         <div class="tile" id="t-eq-tile"><div class="k">Behaviour preserved</div><div class="v" id="t-eq">–</div><div class="d">AST equivalence check</div></div>
       </div>
 
@@ -139,21 +139,22 @@
             <button class="btn" type="button" data-attack="reformat">Reformat (ast)</button>
             <button class="btn" type="button" data-attack="rename">Rename identifiers</button>
             <button class="btn" type="button" data-attack="strip">Strip comments &amp; docstrings</button>
+            <button class="btn" type="button" data-attack="sort">Sort functions</button>
             <button class="btn" type="button" data-attack="gemini">Gemini rewrite <span class="tag" id="gemini-tag" hidden>not configured</span></button>
           </div>
         </div>
         <div class="card">
           <div id="atk-summary" class="summary" aria-live="polite">
-            <div class="score">0<small>/4</small></div>
+            <div class="score">0<small>/5</small></div>
             <div class="txt">No attacks run yet<small>Embed a fingerprint, then press <b>Run all attacks</b>.</small></div>
           </div>
           <div class="tblwrap">
             <table class="tbl" aria-label="Attack results">
-              <thead><tr><th>Attack</th><th title="Sites found">n</th><th title="Sites matching your key">k</th><th>k/n</th><th>p-value</th><th>Verdict</th><th title="Control: the same detector run with 1,000 wrong keys; median shown">Wrong keys</th></tr></thead>
+              <thead><tr><th>Attack</th><th title="Sites whose spelling matches your key">Spelling</th><th title="Neighbouring functions standing in the order your key gives">Order</th><th>p-value</th><th>Verdict</th><th title="Control: the same detector run with many wrong keys. The share of them that reaches p &lt; 0.05; chance predicts 5%">Wrong keys</th></tr></thead>
               <tbody id="atk-rows"></tbody>
             </table>
           </div>
-          <div class="ctrlnote">A fingerprint "survives" when p &lt; 0.001. <b>Wrong keys</b> is the control: the same detector is run with 1,000 different keys. Their median should sit near 50%, which is what chance looks like, and only about 5% of them should reach p &lt; 0.05.</div>
+          <div class="ctrlnote">A fingerprint "survives" when p &lt; 0.001. The p-value combines both kinds of evidence, so either one is enough. <b>Wrong keys</b> is the control: the share of other keys that reach p &lt; 0.05 on the same code. Chance predicts 5%.</div>
           <div class="viewer" id="atk-viewer" hidden>
             <div class="card-h">
               <h3 id="viewer-title">Attacked code</h3>

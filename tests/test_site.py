@@ -4,6 +4,7 @@ import json
 import re
 
 import dev_server
+from api.index import ATTACK_NAMES
 
 
 def page():
@@ -29,6 +30,13 @@ def test_page_ids_used_by_the_script_exist():
     defined = set(re.findall(r'\bid="([\w-]+)"', page()))
     assert len(used) > 20
     assert used <= defined
+
+
+def test_every_attack_is_on_the_page():
+    with open("public/app.js", encoding="utf-8") as fh:
+        listed = re.findall(r"\{ id: '(\w+)', label:", fh.read())
+    assert sorted(listed) == sorted(ATTACK_NAMES)
+    assert sorted(set(re.findall(r'data-attack="(\w+)"', page()))) == sorted(ATTACK_NAMES)
 
 
 def test_deploy_bundle_excludes_pyproject():

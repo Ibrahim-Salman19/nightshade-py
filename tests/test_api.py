@@ -61,11 +61,25 @@ def test_embed_detect_and_attack(call):
     status, found, _ = call("POST", "/api/detect", {"code": marked["marked"], "key": "k"})
     assert status == 200
     assert found["detected"]
-    for attack in ("reformat", "rename", "strip"):
+    for attack in ("reformat", "rename", "strip", "sort"):
         body = {"code": marked["marked"], "key": "k", "attack": attack}
         status, r, _ = call("POST", "/api/attack", body)
         assert status == 200
         assert r["detect"]["detected"], attack
+
+
+def test_functions_can_be_left_in_place(call):
+    code = "def a(): pass\ndef b(): pass\ndef c(): pass\ndef d(): pass\n"
+    moved = [
+        call("POST", "/api/embed", {"code": code, "key": f"k{i}", "keep_order": keep})[1]["order"]
+        for keep in (False, True)
+        for i in range(4)
+    ]
+    assert any(order["moved"] for order in moved[:4])
+    assert not any(order["moved"] for order in moved[4:])
+    status, r, _ = call("POST", "/api/embed", {"code": code, "key": "k", "keep_order": "no"})
+    assert status == 400
+    assert "keep_order" in r["error"]
 
 
 def test_vercel_rewrite_form_of_the_path(call):

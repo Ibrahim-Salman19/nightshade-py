@@ -1,4 +1,4 @@
-"""Embed and detect Nightshade-Py fingerprints by editing source text in place.
+"""Embed Nightshade-Py fingerprints by editing source text in place.
 
 The AST is used to find sites, but each edit goes into the original text, so
 comments, blank lines and formatting stay as the author wrote them. After every
@@ -9,210 +9,39 @@ the original's. Any edit that would change the program is rolled back.
 from __future__ import annotations
 
 import ast
-import hashlib
 import re
 import time
-import warnings
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from .core import (
-    KIND_NAMES,
     Bindings,
     Site,
     SiteCollector,
     active,
     canonical_dump,
     collect_sites,
-    key_bit,
 )
-from .keys import commitment, key_bytes, marking_key_bytes
-from .stats import (
-    WEAK_ONE_IN,
-    Evidence,
-    binom_pvalue,
-    combine,
-    critical_k,
-    detected,
-    majority_votes,
-    verdict,
+from .detection import order_report, site_row
+from .keys import commitment, marking_key_bytes
+from .order import canonical_program, rank, sequences
+from .order import reorder as reorder_functions
+from .text import (
+    TOO_DEEP,
+    UNREADABLE,
+    Edit,
+    SourceError,
+    Text,
+    compiles,
+    join,
+    parse,
+    read,
+    restore,
+    splice,
 )
-
-Edit = tuple[int, int, str]  # replace source[start:end] with text
-
-_UNREADABLE = (SyntaxError, ValueError, RecursionError, MemoryError)
-
-
-class SourceError(ValueError):
-    """The source cannot be analysed, for example because it is nested too deeply."""
-
-
-# --------------------------------------------------------------------------- #
-# reading source
-# --------------------------------------------------------------------------- #
-def normalize(code: str) -> str:
-    """Source as Python's tokenizer sees it: no BOM, LF endings, final newline."""
-    src = code.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    if src and not src.endswith("\n"):
-        src += "\n"
-    return src
-
-
-def _restore(marked: str, original: str) -> str:
-    """Give marked text the BOM, line endings and final newline of the original."""
-    if not original.endswith(("\n", "\r")):
-        marked = marked.removesuffix("\n")
-    crlf = original.count("\r\n")
-    if crlf and crlf * 2 >= original.count("\n"):
-        marked = marked.replace("\n", "\r\n")
-    return "\ufeff" + marked if original.startswith("\ufeff") else marked
-
-
-def _parse(src: str) -> ast.Module:
-    """ast.parse, without printing warnings about the user's own code."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return ast.parse(src)
-
-
-def _compiles(src: str) -> bool:
-    """True if the compiler accepts src. It rejects more than the parser does.
-
-    Compiling does not run anything.
-    """
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            compile(src, "<nightshade>", "exec", dont_inherit=True)
-        return True
-    except (*_UNREADABLE, OverflowError):
-        return False
-
-
-def _analyse(code: str, key: bytes) -> tuple[str, ast.Module, list[Site]]:
-    """Normalised source, tree and sites. Raises SyntaxError or SourceError."""
-    src = normalize(code)
-    try:
-        tree = _parse(src)
-        return src, tree, collect_sites(tree, key)
-    except (RecursionError, MemoryError) as exc:
-        raise SourceError("the code is nested too deeply to analyse") from exc
-
-
-# --------------------------------------------------------------------------- #
-# text addressed by AST positions
-# --------------------------------------------------------------------------- #
-def _is_word(ch: str) -> bool:
-    return ch.isalnum() or ch == "_"
-
-
-def _join(*parts: str) -> str:
-    """Concatenate, adding a space where two words would otherwise fuse."""
-    out = ""
-    for p in parts:
-        out += " " + p if out and p and _is_word(out[-1]) and _is_word(p[0]) else p
-    return out
-
-
-class _Text:
-    """Source text addressed by the (line, UTF-8 column) positions the AST uses."""
-
-    def __init__(self, src: str, tree: ast.AST):
-        self.src = src
-        self.tree = tree
-        self.lines = [part + "\n" for part in src.split("\n")]
-        if not self.lines[-1].strip("\n"):
-            self.lines.pop()  # src ends with a newline, so nothing follows it
-        self.starts, pos = [], 0
-        for ln in self.lines:
-            self.starts.append(pos)
-            pos += len(ln)
-        self.starts.append(pos)
-        self._string_lines: set[int] | None = None
-
-    def off(self, lineno: int, col_bytes: int) -> int:
-        line = self.lines[lineno - 1]
-        if not line.isascii():
-            col_bytes = len(line.encode()[:col_bytes].decode("utf-8", "ignore"))
-        return self.starts[lineno - 1] + col_bytes
-
-    def span(self, node: Any) -> tuple[int, int]:
-        return (
-            self.off(node.lineno, node.col_offset),
-            self.off(node.end_lineno, node.end_col_offset),
-        )
-
-    def seg(self, node: ast.AST) -> str:
-        a, b = self.span(node)
-        return self.src[a:b]
-
-    def line_start(self, lineno: int) -> int:
-        return self.starts[lineno - 1]
-
-    def line_of(self, offset: int) -> int:
-        return bisect_right(self.starts, offset)
-
-    def rows(self, first: int, last: int) -> str:
-        """Lines first..last, inclusive."""
-        return "".join(self.lines[first - 1 : last])
-
-    def indent(self, lineno: int) -> str:
-        ln = self.lines[lineno - 1]
-        return ln[: len(ln) - len(ln.lstrip(" \t"))]
-
-    def is_comment(self, lineno: int) -> bool:
-        return self.lines[lineno - 1].lstrip(" \t").startswith("#")
-
-    def deeper(self, lineno: int, ind: str) -> bool:
-        own = self.indent(lineno)
-        return own != ind and own.startswith(ind)
-
-    def with_trailing_comments(self, last: int, ind: str) -> int:
-        """Extend a block's last line over comments still indented inside it."""
-        end = last
-        for ln in range(last + 1, len(self.lines) + 1):
-            if self.is_comment(ln):
-                if not self.deeper(ln, ind):
-                    break
-                end = ln
-            elif self.lines[ln - 1].strip():
-                break
-        return end
-
-    def touches_string(self, first: int, last: int) -> bool:
-        """True if a line in the range sits inside a multi-line string.
-
-        Re-indenting such a line would change the string.
-        """
-        if self._string_lines is None:
-            self._string_lines = set()
-            for n in ast.walk(self.tree):
-                text = isinstance(n, ast.JoinedStr) or type(n).__name__ == "TemplateStr"
-                if text or (isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes))):
-                    self._string_lines.update(
-                        range(n.lineno + 1, (n.end_lineno or n.lineno) + 1)  # type: ignore[attr-defined]
-                    )
-        return not self._string_lines.isdisjoint(range(first, last + 1))
-
-    def edit(self, a: int, b: int, new: str) -> Edit:
-        """Replace [a, b), adding a space where words would fuse (`return[]`)."""
-        if new and a and _is_word(self.src[a - 1]) and _is_word(new[0]):
-            new = " " + new
-        if new and b < len(self.src) and _is_word(self.src[b]) and _is_word(new[-1]):
-            new += " "
-        return a, b, new
-
-
-def _splice(src: str, edits: Iterable[Edit]) -> str:
-    out, pos = [], 0
-    for a, b, new in sorted(edits):
-        out += [src[pos:a], new]
-        pos = b
-    out.append(src[pos:])
-    return "".join(out)
-
 
 # --------------------------------------------------------------------------- #
 # flips: each returns an edit, or None if the site cannot be edited cleanly
@@ -230,13 +59,13 @@ _COMPARE_FLIPS: dict[type, tuple[re.Pattern[str], str]] = {
 }
 
 
-def _operand(T: _Text, e: ast.expr) -> str:
+def _operand(T: Text, e: ast.expr) -> str:
     """The text of e, in parentheses if it might not stand alone elsewhere."""
     seg = T.seg(e)
     return f"({seg})" if isinstance(e, _LOOSE) or "\n" in seg else seg
 
 
-def _negated(T: _Text, test: ast.expr) -> str | None:
+def _negated(T: Text, test: ast.expr) -> str | None:
     """The text of the opposite test."""
     if isinstance(test, ast.Compare) and len(test.ops) == 1:
         rule = _COMPARE_FLIPS.get(type(test.ops[0]))
@@ -256,7 +85,7 @@ def _negated(T: _Text, test: ast.expr) -> str | None:
     return f"not ({seg})" if wrap else f"not {seg}"
 
 
-def _flip_s2(T: _Text, s: Site) -> Edit | None:
+def _flip_s2(T: Text, s: Site) -> Edit | None:
     """Swap the operands where they stand, so parentheses and comments survive."""
     n = s.node
     assert isinstance(n, ast.IfExp)
@@ -266,10 +95,10 @@ def _flip_s2(T: _Text, s: Site) -> Edit | None:
     (a, b), (ba, bb), (ta, tb), (oa, ob) = map(T.span, (n, n.body, n.test, n.orelse))
     src = T.src
     body, orelse = _operand(T, n.body), _operand(T, n.orelse)
-    return T.edit(a, b, _join(src[a:ba], orelse, src[bb:ta], test, src[tb:oa], body, src[ob:b]))
+    return T.edit(a, b, join(src[a:ba], orelse, src[bb:ta], test, src[tb:oa], body, src[ob:b]))
 
 
-def _flip_s4(T: _Text, s: Site) -> Edit | None:
+def _flip_s4(T: Text, s: Site) -> Edit | None:
     n = s.node
     assert isinstance(n, (ast.List, ast.Tuple))
     a, b = T.span(n)
@@ -294,7 +123,7 @@ def _flip_s4(T: _Text, s: Site) -> Edit | None:
     return T.edit(a, b, "(" + t[1:-1] + ")")
 
 
-def _colon(T: _Text, node: ast.If) -> int | None:
+def _colon(T: Text, node: ast.If) -> int | None:
     """Offset of the colon that ends `if test:`."""
     _, j = T.span(node.test)
     while j < len(T.src) and T.src[j] != ":":
@@ -309,14 +138,14 @@ _ELSE = re.compile(r"[ \t]*else[ \t]*:")
 _LINE_DIRECTIVE = re.compile(r"#.*\b(noqa|type:|pyright:|mypy:|pylint:|ruff:|nosec|fmt:|no branch)")
 
 
-def _find_else(T: _Text, node: ast.If, ind: str) -> int | None:
+def _find_else(T: Text, node: ast.If, ind: str) -> int | None:
     for ln in range((node.body[-1].end_lineno or 0) + 1, node.orelse[0].lineno):
         if _ELSE.match(T.lines[ln - 1]) and T.indent(ln) == ind:
             return ln
     return None
 
 
-def _flip_s1(T: _Text, s: Site) -> Edit | None:
+def _flip_s1(T: Text, s: Site) -> Edit | None:
     """Negate the test and swap the two blocks, each with the comments it owns."""
     node = s.node
     assert isinstance(node, ast.If)
@@ -349,7 +178,7 @@ def _flip_s1(T: _Text, s: Site) -> Edit | None:
         T.line_start(last + 1),
         "".join(
             (
-                _join(T.src[start:ta], test, T.src[tb : colon + 1]),
+                join(T.src[start:ta], test, T.src[tb : colon + 1]),
                 else_tail,
                 T.rows(el + 1, last),
                 else_head,
@@ -360,11 +189,11 @@ def _flip_s1(T: _Text, s: Site) -> Edit | None:
     )
 
 
-def _flip_s3(T: _Text, s: Site) -> Edit | None:
+def _flip_s3(T: Text, s: Site) -> Edit | None:
     return _flatten_else(T, s) if s.bit else _add_else(T, s)
 
 
-def _flatten_else(T: _Text, s: Site) -> Edit | None:
+def _flatten_else(T: Text, s: Site) -> Edit | None:
     node = s.node
     assert isinstance(node, ast.If)
     ind, orelse = T.indent(node.lineno), node.orelse
@@ -398,7 +227,7 @@ def _flatten_else(T: _Text, s: Site) -> Edit | None:
     return T.line_start(el), T.line_start(last + 1), "".join(out)
 
 
-def _add_else(T: _Text, s: Site) -> Edit | None:
+def _add_else(T: Text, s: Site) -> Edit | None:
     node = s.node
     assert isinstance(node, ast.If)
     assert s.block is not None
@@ -427,7 +256,7 @@ def _add_else(T: _Text, s: Site) -> Edit | None:
     return T.line_start(first), T.line_start(last + 1), "".join(out)
 
 
-def _flip(T: _Text, s: Site) -> Edit | None:
+def _flip(T: Text, s: Site) -> Edit | None:
     try:
         if s.kind == "S1":
             return _flip_s1(T, s)
@@ -488,7 +317,7 @@ class _Marker:
     def run(self) -> None:
         """Set every site that can be set."""
         for _ in range(len(self.sites) + 1):  # every round settles at least one site
-            text = _Text(self.src, self.tree)
+            text = Text(self.src, self.tree)
             batch = self._plan(text)
             if not batch or self.out_of_time():
                 return
@@ -496,11 +325,11 @@ class _Marker:
             self._keep_valid(
                 batch,
                 lambda ps: self._verify(
-                    _splice(self.src, [p.edit for p in ps]), {p.sid for p in ps}
+                    splice(self.src, [p.edit for p in ps]), {p.sid for p in ps}
                 ),
             )
 
-    def _plan(self, text: _Text) -> list[_Planned]:
+    def _plan(self, text: Text) -> list[_Planned]:
         """One edit per unset site, leaving out edits that overlap another."""
         planned: list[_Planned] = []
         for s in active(self.sites):
@@ -537,7 +366,7 @@ class _Marker:
 
         return settle([], batch)
 
-    def _check_functions(self, text: _Text, batch: list[_Planned]) -> list[_Planned]:
+    def _check_functions(self, text: Text, batch: list[_Planned]) -> list[_Planned]:
         """Weed out edits that fail inside their own function.
 
         Only an optimisation: checking a function is much cheaper than checking
@@ -576,7 +405,7 @@ class _Marker:
             flipped = {p.sid for p in ps}
             edits = [(p.edit[0] - offset, p.edit[1] - offset, p.edit[2]) for p in ps]
             wanted = [(s.kind, s.shape, s.bit ^ (s.sid in flipped)) for s in sites]
-            return self._outline(_splice(source, edits)) == (before[0], wanted)
+            return self._outline(splice(source, edits)) == (before[0], wanted)
 
         return self._keep_valid(batch, valid)
 
@@ -585,26 +414,26 @@ class _Marker:
         if fragment[:1] in (" ", "\t"):
             fragment = "if 1:\n" + fragment
         try:
-            tree = _parse(fragment)
+            tree = parse(fragment)
             sites = SiteCollector(tree, self.info).run()
             return canonical_dump(tree, self.info), [(s.kind, s.shape, s.bit) for s in sites]
-        except _UNREADABLE:
+        except UNREADABLE:
             return None
 
     def _verify(self, src: str, wanted: set[str]) -> bool:
         """Adopt src if it is the same program and every wanted site has its bit."""
         try:
-            tree = _parse(src)
+            tree = parse(src)
             if canonical_dump(tree) != self.canon:
                 return False
             sites = collect_sites(tree, self.key)
-        except _UNREADABLE:
+        except UNREADABLE:
             return False
         if sorted(s.sid for s in sites) != self.sids:
             return False
         if any(s.bit != s.target for s in sites if s.sid in wanted):
             return False
-        if self.compile_each and not _compiles(src):
+        if self.compile_each and not compiles(src):
             return False
         self.src, self.tree, self.sites = src, tree, sites
         return True
@@ -624,11 +453,47 @@ def _outer_functions(tree: ast.AST) -> list[tuple[int, int]]:
     return sorted(out)
 
 
-def embed(code: str, key: str, time_budget: float | None = None) -> dict[str, Any]:
-    """Return the marked source plus a per-site report.
+def _set_order(src: str, tree: ast.Module, key: bytes) -> tuple[str, ast.Module, int]:
+    """Put the functions in the key's order, keeping only moves that check out."""
+    canon, compiled = canonical_program(tree), None
+    by = partial(rank, key)
+
+    def valid(new: str) -> ast.Module | None:
+        nonlocal compiled
+        try:
+            moved_tree = parse(new)
+            if canonical_program(moved_tree) != canon:
+                return None
+        except UNREADABLE:
+            return None
+        if compiled is None:
+            compiled = compiles(src)
+        return moved_tree if not compiled or compiles(new) else None
+
+    new, moved = reorder_functions(Text(src, tree), tree, by)
+    if not moved:
+        return src, tree, 0
+    if new_tree := valid(new):
+        return new, new_tree, moved
+    total = 0
+    for i in range(len(sequences(tree, Text(src, tree)))):  # isolate the region that fails
+        new, moved = reorder_functions(Text(src, tree), tree, by, only=i)
+        if moved and (new_tree := valid(new)):
+            src, tree, total = new, new_tree, total + moved
+    return src, tree, total
+
+
+def embed(
+    code: str, key: str, time_budget: float | None = None, reorder: bool = True
+) -> dict[str, Any]:
+    """Return the marked source plus a report.
 
     Raises SyntaxError if the code does not parse, SourceError if it cannot be
     analysed and InvalidKey if the key must not be used for marking.
+
+    The mark has two parts: the spelling at every site, and the order of
+    neighbouring functions. The second is what survives a rewrite by a language
+    model. ``reorder=False`` leaves functions where they are.
 
     With time_budget (seconds), embedding stops early and returns what it has
     marked so far. Every accepted edit is already verified, so the partial
@@ -636,23 +501,29 @@ def embed(code: str, key: str, time_budget: float | None = None) -> dict[str, An
     """
     deadline = time.monotonic() + time_budget if time_budget else None
     kb = marking_key_bytes(key)
-    src, tree, sites = _analyse(code, kb)
-    before = {s.sid: s.bit for s in sites}
+    original, original_tree = read(code)
     try:
+        src, tree, moved = original, original_tree, 0
+        if reorder and (deadline is None or time.monotonic() < deadline):
+            src, tree, moved = _set_order(src, tree, kb)
+        sites = collect_sites(tree, kb)
+        before = {s.sid: s.bit for s in sites}
         marker = _Marker(src, tree, sites, kb, deadline)
         marker.run()
-        if marker.src != src and not _compiles(marker.src) and _compiles(src):
+        if marker.src != src and not compiles(marker.src) and compiles(src):
             # An edit parses but does not compile. This is rare, so the cost of
             # compiling after every edit is only paid when it happens.
             marker = _Marker(src, tree, sites, kb, deadline, compile_each=True)
             marker.run()
+        same = canonical_program(marker.tree) == canonical_program(original_tree)
+        order = sequences(marker.tree, Text(marker.src, marker.tree))
     except (RecursionError, MemoryError) as exc:
-        raise SourceError("the code is nested too deeply to analyse") from exc
+        raise SourceError(TOO_DEEP) from exc
 
     final = list(active(marker.sites))
     rows = [
         {
-            **_site_row(s),
+            **site_row(s),
             "target": s.target,
             "before": before[s.sid],
             "after": s.bit,
@@ -661,130 +532,17 @@ def embed(code: str, key: str, time_budget: float | None = None) -> dict[str, An
         for s in final
     ]
     return {
-        "marked": code if marker.src == src else _restore(marker.src, code),
+        "marked": code if marker.src == original else restore(marker.src, code),
         "n_sites": len(final),
         "n_set": sum(1 for s in final if s.bit == s.target),
         "n_flipped": sum(1 for r in rows if r["flipped"]),
-        "equivalent": canonical_dump(marker.tree) == marker.canon,
+        "order": {**order_report(kb, order), "moved": moved},
+        "equivalent": same,
         "commitment": commitment(key),
         "sites": rows,
     }
 
 
-# --------------------------------------------------------------------------- #
-# detection
-# --------------------------------------------------------------------------- #
-def _site_row(s: Site) -> dict[str, Any]:
-    return {"line": s.line, "kind": s.kind, "kind_name": KIND_NAMES[s.kind]}
-
-
-def _score(k: int, n: int) -> dict[str, Any]:
-    p = binom_pvalue(k, n)
-    return {"n": n, "k": k, "p": p, "verdict": verdict(p, n), "detected": detected(p, n)}
-
-
-def detect(code: str, key: str, with_control: bool = True) -> dict[str, Any]:
-    """Score how strongly one file carries the fingerprint of `key`.
-
-    Raises SyntaxError or SourceError if the code cannot be read.
-    """
-    _, _, sites = _analyse(code, key_bytes(key))
-    scored = list(active(sites))
-    out = _score(sum(s.bit == s.target for s in scored), len(scored))
-    out["sites"] = [
-        {**_site_row(s), "bit": s.bit, "target": s.target, "match": s.bit == s.target}
-        for s in scored
-    ]
-    if with_control:
-        out["control"] = wrong_key_control([(s.sid, s.bit) for s in scored], key, out["k"])
-    return out
-
-
-def detect_many(
-    files: Iterable[tuple[str, str]], key: str, with_control: bool = True
-) -> dict[str, Any]:
-    """Score a whole tree, given (name, code) pairs.
-
-    ``n``, ``k`` and ``pooled_p`` count one majority vote per distinct site id,
-    because the same id in two files always gets the same key bit. ``p`` also
-    considers the best single file, so one copied file in a large unrelated tree
-    is found too, and is corrected for the number of files tried.
-    """
-    kb = key_bytes(key)
-    rows: list[dict[str, Any]] = []
-    skipped: list[dict[str, str]] = []
-    evidence: list[list[Evidence]] = []
-    for name, code in files:
-        try:
-            _, _, sites = _analyse(code, kb)
-        except (SyntaxError, ValueError) as exc:
-            skipped.append({"file": name, "error": describe_error(exc)})
-            continue
-        scored = list(active(sites))
-        k = sum(s.bit == s.target for s in scored)
-        rows.append({"file": name, "n": len(scored), "k": k, "p": binom_pvalue(k, len(scored))})
-        evidence.append([(s.sid, s.bit) for s in scored])
-
-    votes = majority_votes(evidence)
-    n, k = len(votes), sum(key_bit(kb, sid) == bit for sid, bit in votes)
-    pooled_p = binom_pvalue(k, n)
-    tested = [r for r in rows if r["n"]]
-    p = combine(pooled_p, [r["p"] for r in tested])
-    support = max([n, *(r["n"] for r in tested)])
-    out: dict[str, Any] = {
-        "n": n,
-        "k": k,
-        "pooled_p": pooled_p,
-        "p": p,
-        "verdict": verdict(p, support),
-        "detected": detected(p, support),
-        "files": rows,
-        "skipped": skipped,
-    }
-    if with_control:
-        out["control"] = wrong_key_control(votes, key, k)
-    return out
-
-
-def describe_error(exc: Exception) -> str:
-    """A one-line message about unreadable source, safe to show to a user."""
-    if isinstance(exc, SyntaxError):
-        where = f" (line {exc.lineno})" if exc.lineno else ""
-        return f"SyntaxError: {exc.msg}{where}"
-    return str(exc) or type(exc).__name__
-
-
-def wrong_key_control(evidence: Sequence[Evidence], key: str, real_k: int) -> dict[str, Any]:
-    """Score the same sites under many wrong keys: the detector's measured null.
-
-    One wrong key is a single coin-flip draw and can land high by luck. Many
-    keys show what chance looks like for this exact code, and how often a wrong
-    key would wrongly reach p < 0.05 (it should be about 5%).
-    Keys are derived from the real key, so results are reproducible.
-    """
-    n = len(evidence)
-    n_keys = max(100, min(1000, 200_000 // max(n, 1)))
-    base = hashlib.sha256(key_bytes(key)).hexdigest()[:16]
-    ks = sorted(
-        sum(key_bit(kb, sid) == bit for sid, bit in evidence)
-        for kb in (f"control:{i}:{base}".encode() for i in range(n_keys))
-    )
-    weak = critical_k(n, WEAK_ONE_IN)
-    med = ks[n_keys // 2]
-    p_med = binom_pvalue(med, n)
-    return {
-        "n": n,
-        "k": med,  # the median wrong key
-        "p": p_med,
-        "verdict": verdict(p_med, n),
-        "keys": n_keys,
-        "k_max": ks[-1],
-        "frac_p05": sum(k >= weak for k in ks) / n_keys,
-        # share of wrong keys scoring at least as well as the real key
-        "p_empirical": (sum(k >= real_k for k in ks) + 1) / (n_keys + 1),
-    }
-
-
 def equivalent(original: str, marked: str) -> bool:
     """True if `marked` is `original` up to Nightshade's equivalence rewrites."""
-    return canonical_dump(_parse(normalize(original))) == canonical_dump(_parse(normalize(marked)))
+    return canonical_program(read(original)[1]) == canonical_program(read(marked)[1])

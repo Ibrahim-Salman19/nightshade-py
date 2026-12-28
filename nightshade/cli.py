@@ -19,9 +19,10 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from . import __version__
-from .keys import commitment, generate_key, is_weak, marking_key_bytes
+from .detection import describe_error, detect_many, trace
+from .keys import commitment, generate_key, is_weak, marking_key_bytes, recipient_key
 from .sources import python_files, read_source, write_bytes, write_source
-from .watermark import describe_error, detect_many, embed
+from .watermark import embed
 
 KEY_ENV = "NIGHTSHADE_KEY"
 EXIT_NOT_DETECTED = 1
@@ -53,14 +54,16 @@ def _key(args: argparse.Namespace) -> str:
 
 
 def _marking_key(args: argparse.Namespace) -> str:
+    """The key to mark with. For a recipient, it is derived from the owner's key."""
     key = _key(args)
     try:
         marking_key_bytes(key)
+        marking = _derive(key, args.recipient) if args.recipient is not None else key
     except ValueError as exc:
         _fail(str(exc))
     if is_weak(key):
         _warn("this key is short enough to guess; `nightshade keygen` makes a strong one")
-    return key
+    return marking
 
 
 def _files(args: argparse.Namespace, skip: Path | None = None) -> list[Path]:
@@ -93,7 +96,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
         out = args.out / f.relative_to(base) if args.out else f
         try:
             text, encoding = read_source(f)
-            r = embed(text, key)
+            r = embed(text, key, reorder=not args.keep_order)
             if not r["equivalent"]:  # cannot happen: every edit is verified
                 raise ValueError("equivalence check failed")
         except (SyntaxError, ValueError, OSError) as exc:
@@ -104,11 +107,23 @@ def cmd_embed(args: argparse.Namespace) -> int:
             continue
         if not args.dry_run and (args.out or r["marked"] != text):
             write_source(out, r["marked"], encoding, like=f)
-        rows.append({"file": str(f), **{k: r[k] for k in ("n_sites", "n_set", "n_flipped")}})
-        say(f"mark  {f}: {r['n_set']}/{r['n_sites']} sites set, {r['n_flipped']} edits")
+        order = r["order"]
+        rows.append(
+            {
+                "file": str(f),
+                **{k: r[k] for k in ("n_sites", "n_set", "n_flipped")},
+                "n_moved": order["moved"],
+                "n_pairs": order["pairs"],
+            }
+        )
+        say(
+            f"mark  {f}: {r['n_set']}/{r['n_sites']} sites set, {r['n_flipped']} edits, "
+            f"{_count(order['moved'], 'function')} moved"
+        )
 
     done = [r for r in rows if "error" not in r]
-    total = {k: sum(r[k] for r in done) for k in ("n_sites", "n_set", "n_flipped")}
+    counted = ("n_sites", "n_set", "n_flipped", "n_moved", "n_pairs")
+    total = {k: sum(r[k] for r in done) for k in counted}
     if args.json:
         json.dump(
             {"files": rows, **total, "commitment": commitment(key), "dry_run": args.dry_run},
@@ -119,24 +134,29 @@ def cmd_embed(args: argparse.Namespace) -> int:
     else:
         verb = "would carry" if args.dry_run else "carry"
         where = _count(len(done), "file")
-        print(f"\n{total['n_set']}/{total['n_sites']} sites in {where} {verb} your key.")
+        whose = "your key" if args.recipient is None else f"the key of {args.recipient!r}"
+        print(f"\n{total['n_set']}/{total['n_sites']} sites in {where} {verb} {whose}.")
         print(f"key commitment (safe to publish): {commitment(key)}")
         print("Keep the key itself secret and backed up: detection needs it.")
     return 0 if done else EXIT_ERROR
 
 
+def _sources(
+    args: argparse.Namespace, unreadable: list[dict[str, str]]
+) -> Iterator[tuple[str, str]]:
+    for f in _files(args):
+        try:
+            yield str(f), read_source(f)[0]
+        except (SyntaxError, ValueError, OSError) as exc:
+            unreadable.append({"file": str(f), "error": describe_error(exc)})
+
+
 def cmd_detect(args: argparse.Namespace) -> int:
     key = _key(args)
+    if args.recipient is not None:
+        key = _derive(key, args.recipient)
     unreadable: list[dict[str, str]] = []
-
-    def sources() -> Iterator[tuple[str, str]]:
-        for f in _files(args):
-            try:
-                yield str(f), read_source(f)[0]
-            except (SyntaxError, ValueError, OSError) as exc:
-                unreadable.append({"file": str(f), "error": describe_error(exc)})
-
-    r = detect_many(sources(), key)
+    r = detect_many(_sources(args, unreadable), key)
     r["skipped"] += unreadable
     if args.json:
         json.dump(r, sys.stdout, indent=2)
@@ -152,22 +172,75 @@ def _print_detection(r: dict[str, Any], verbose: bool) -> None:
     files = r["files"]
     if verbose:
         for row in files:
-            print(f"{row['k']:4d}/{row['n']:<4d} p={_fmt_p(row['p'])}  {row['file']}")
+            print(f"{_evidence(row)}  p={_fmt_p(row['p'])}  {row['file']}")
         print()
-    n, k, control = r["n"], r["k"], r["control"]
-    rate = f"{100 * k / n:.1f}%" if n else "none"
-    unit = "sites" if len(files) == 1 else "distinct sites"
-    print(f"matched    {k}/{n} {unit} ({rate}) in {_count(len(files), 'file')}")
+    order, control = r["order"], r["control"]
+    print(f"files      {len(files)}")
+    print(f"sites      {_rate(r['k'], r['n'])}  p = {_fmt_p(r['site_p'])}")
+    print(f"order      {_rate(order['in_order'], order['pairs'])}  p = {_fmt_p(order['p'])}")
     if len(files) > 1:
         best = min(files, key=lambda row: row["p"])
-        print(f"best file  {best['k']}/{best['n']}, p = {_fmt_p(best['p'])}  {best['file']}")
-    if n:
+        print(f"best file  {_evidence(best)}  p = {_fmt_p(best['p'])}  {best['file']}")
+    if r["n"] or order["pairs"]:
         print(
-            f"control    {control['keys']} wrong keys: median {100 * control['k'] / n:.1f}%, "
+            f"control    {control['keys']} wrong keys: "
             f"{100 * control['frac_p05']:.1f}% reach p < 0.05 (chance: 5%)"
         )
     print(f"p-value    {_fmt_p(r['p'])}")
     print(f"verdict    {r['verdict']}")
+
+
+def _rate(k: int, n: int) -> str:
+    return f"{k}/{n} match ({100 * k / n:.1f}%, chance: 50%)" if n else "nothing to compare"
+
+
+def _evidence(row: dict[str, Any]) -> str:
+    order = row["order"]
+    return f"sites {row['k']}/{row['n']}, order {order['in_order']}/{order['pairs']}"
+
+
+def _derive(key: str, recipient: str) -> str:
+    try:
+        return recipient_key(key, recipient)
+    except ValueError as exc:
+        _fail(str(exc))
+
+
+def _recipients(args: argparse.Namespace) -> list[str]:
+    names = list(args.recipient)
+    if args.recipients:
+        try:
+            lines = Path(args.recipients).read_text("utf-8-sig").splitlines()
+        except (OSError, UnicodeDecodeError) as exc:
+            _fail(f"cannot read the list of recipients: {exc}")
+        names += [line.strip() for line in lines if line.strip() and line.strip()[0] != "#"]
+    if not names:
+        _fail("no recipients: use --recipient NAME or --recipients FILE")
+    return names
+
+
+def cmd_trace(args: argparse.Namespace) -> int:
+    key = _key(args)
+    unreadable: list[dict[str, str]] = []
+    try:
+        r = trace(_sources(args, unreadable), key, _recipients(args))
+    except ValueError as exc:
+        _fail(str(exc))
+    r["skipped"] += unreadable
+    if args.json:
+        json.dump(r, sys.stdout, indent=2)
+        print()
+    else:
+        for s in r["skipped"]:
+            _warn(f"skipped {s['file']}: {s['error']}")
+        for row in r["recipients"][:10]:
+            mark = "->" if row["detected"] else "  "
+            print(f"{mark} p={_fmt_p(row['p'])}  {_evidence(row)}  {row['recipient']}")
+        tried = _count(len(r["recipients"]), "recipient")
+        found = ", ".join(r["matches"]) or "none of them"
+        print(f"\ntried {tried} on {_count(r['files'], 'file')}; p counts every one tried")
+        print(f"copy given to: {found}")
+    return EXIT_NOT_DETECTED if args.exit_code and not r["matches"] else 0
 
 
 def cmd_keygen(_: argparse.Namespace) -> int:
@@ -190,6 +263,13 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="command")
 
+    one = argparse.ArgumentParser(add_help=False)
+    one.add_argument(
+        "--recipient",
+        metavar="NAME",
+        help="use the key of one recipient's copy, derived from yours (see `trace`)",
+    )
+
     keys = argparse.ArgumentParser(add_help=False)
     group = keys.add_mutually_exclusive_group()
     group.add_argument("--key-file", metavar="FILE", help="read the key from FILE ('-' for stdin)")
@@ -209,27 +289,43 @@ def _parser() -> argparse.ArgumentParser:
     )
     tree.add_argument("--json", action="store_true", help="print a machine-readable report")
 
-    e = sub.add_parser("embed", parents=[tree, keys], help="fingerprint a file or directory")
+    e = sub.add_parser("embed", parents=[tree, keys, one], help="fingerprint a file or directory")
     e.add_argument(
         "--out",
         type=Path,
         metavar="DIR",
         help="write the Python files here (default: rewrite in place)",
     )
+    e.add_argument(
+        "--keep-order",
+        action="store_true",
+        help="do not reorder functions (a rewrite by a language model may then erase the mark)",
+    )
     e.add_argument("--dry-run", action="store_true", help="report, but write nothing")
     e.set_defaults(fn=cmd_embed)
 
-    d = sub.add_parser("detect", parents=[tree, keys], help="test code for your fingerprint")
+    d = sub.add_parser("detect", parents=[tree, keys, one], help="test code for your fingerprint")
     d.add_argument("-v", "--verbose", action="store_true", help="list every file")
-    d.add_argument(
-        "--exit-code",
-        action="store_true",
-        help=f"exit with status {EXIT_NOT_DETECTED} if the fingerprint is not detected",
-    )
     d.set_defaults(fn=cmd_detect)
 
+    t = sub.add_parser(
+        "trace", parents=[tree, keys], help="find out which recipient's copy this code is"
+    )
+    t.add_argument(
+        "--recipient", action="append", default=[], metavar="NAME", help="try this one (repeatable)"
+    )
+    t.add_argument("--recipients", metavar="FILE", help="try every name in FILE, one per line")
+    t.set_defaults(fn=cmd_trace)
+
+    for command in (d, t):
+        command.add_argument(
+            "--exit-code",
+            action="store_true",
+            help=f"exit with status {EXIT_NOT_DETECTED} if no fingerprint is detected",
+        )
+
     sub.add_parser("keygen", help="print a new random key").set_defaults(fn=cmd_keygen)
-    c = sub.add_parser("commit", parents=[keys], help="print the publishable hash of your key")
+    c = sub.add_parser("commit", parents=[keys, one], help="print the publishable hash of your key")
     c.set_defaults(fn=cmd_commit)
     return ap
 

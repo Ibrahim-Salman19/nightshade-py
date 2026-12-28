@@ -3,7 +3,7 @@
 Routes (query strings ignored):
   GET  /api/health   -> {"ok", "version", "gemini", "model"}
   GET  /api/sample   -> {"code"}
-  POST /api/embed    {"code","key"}            -> embed result
+  POST /api/embed    {"code","key","keep_order"?}  -> embed result
   POST /api/detect   {"code","key"}            -> detect result
   POST /api/attack   {"code","key","attack"}   -> {"attack","attacked","detect","model"}
 
@@ -43,7 +43,8 @@ if ROOT not in sys.path:
 
 from nightshade import __version__, gemini  # noqa: E402
 from nightshade.attacks import ATTACKS  # noqa: E402
-from nightshade.watermark import describe_error, detect, embed  # noqa: E402
+from nightshade.detection import describe_error, detect  # noqa: E402
+from nightshade.watermark import embed  # noqa: E402
 
 MAX_CODE_BYTES = 200 * 1024
 MAX_GEMINI_BYTES = 20 * 1024
@@ -163,21 +164,23 @@ def route_post(path: str, body: dict[str, Any], client: str = "local") -> dict[s
     code, key = _code_and_key(body)
     try:
         if path == "embed":
-            return embed(code, key, time_budget=EMBED_BUDGET_S)
+            keep_order = body.get("keep_order", False)
+            if not isinstance(keep_order, bool):
+                raise ApiError(400, "field 'keep_order' must be true or false")
+            return embed(code, key, time_budget=EMBED_BUDGET_S, reorder=not keep_order)
         if path == "detect":
             return detect(code, key)
         attack = body.get("attack")
         if attack not in ATTACK_NAMES:
             raise ApiError(400, f"field 'attack' must be one of {', '.join(ATTACK_NAMES)}")
         ast.parse(code)
+        attacked = code if attack == "gemini" else ATTACKS[attack](code)
     except (SyntaxError, ValueError) as exc:
         raise ApiError(400, describe_error(exc)) from exc
 
     model = None
     if attack == "gemini":
         attacked, model = _gemini_rewrite(code, client)
-    else:
-        attacked = ATTACKS[attack](code)
     try:
         result = detect(attacked, key)
     except (SyntaxError, ValueError) as exc:

@@ -14,7 +14,7 @@ import types
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from nightshade.watermark import detect, embed, equivalent  # noqa: E402
+from nightshade import detect, embed, equivalent  # noqa: E402
 
 KEY = "test-key-123"
 STDLIB = os.path.dirname(os.__file__)
