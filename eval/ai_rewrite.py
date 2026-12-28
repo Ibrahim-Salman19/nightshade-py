@@ -39,15 +39,30 @@ def ask(url: str, model: str, prompt: str, seed: int) -> str:
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.7,
         "seed": seed,
-        "max_tokens": 7000,
+        "max_tokens": 6000,
+        "stream": True,
     }
     request = urllib.request.Request(
         url.rstrip("/") + "/chat/completions",
         json.dumps(body).encode(),
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=3600) as response:
-        return str(json.load(response)["choices"][0]["message"]["content"])
+    parts: list[str] = []
+    finish = None
+    start = time.monotonic()
+    with urllib.request.urlopen(request, timeout=1800) as response:
+        for line in response:
+            data = line.decode("utf-8").strip().removeprefix("data: ")
+            if not data.startswith("{"):
+                continue
+            choice = json.loads(data)["choices"][0]
+            parts.append(choice["delta"].get("content") or "")
+            finish = choice.get("finish_reason") or finish
+            if len(parts) % 200 == 0:
+                print(f"  {len(parts)} pieces, {time.monotonic() - start:.0f} s", flush=True)
+    if finish != "stop":
+        raise RuntimeError(f"the answer is incomplete (finish reason: {finish})")
+    return "".join(parts)
 
 
 def rewrite(args: argparse.Namespace) -> None:
@@ -60,7 +75,11 @@ def rewrite(args: argparse.Namespace) -> None:
                 continue
             marked = embed((ROOT / source).read_text(encoding="utf-8"), key_for(source, run))
             start = time.monotonic()
-            answer = ask(args.url, args.name, PROMPT.format(code=marked["marked"]), run)
+            try:
+                answer = ask(args.url, args.name, PROMPT.format(code=marked["marked"]), run)
+            except RuntimeError as exc:
+                print(f"{target.relative_to(ROOT)}: {exc}", flush=True)
+                continue
             target.write_text(strip_fences(answer), encoding="utf-8")
             print(f"{target.relative_to(ROOT)}: {time.monotonic() - start:.0f} s", flush=True)
     score(args)

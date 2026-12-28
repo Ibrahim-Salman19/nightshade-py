@@ -8,6 +8,7 @@ import pytest
 
 from nightshade import cli, commitment, detect
 from nightshade.cli import main
+from nightshade.keys import generate_key
 
 KEY = "a-long-enough-test-key-1"
 
@@ -191,3 +192,9 @@ def test_keep_order(tree, capsys):
     assert json.loads(capsys.readouterr().out)["n_moved"] > 5
     assert main(["embed", str(tree), "--dry-run", "--json", "--keep-order"]) == 0
     assert json.loads(capsys.readouterr().out)["n_moved"] == 0
+
+
+def test_a_new_key_never_looks_like_an_option(monkeypatch):
+    drawn = iter(["-starts-with-a-dash", "--so-does-this", "fine-key"])
+    monkeypatch.setattr("nightshade.keys.secrets.token_urlsafe", lambda _: next(drawn))
+    assert generate_key() == "fine-key"

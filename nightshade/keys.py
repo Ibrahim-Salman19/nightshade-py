@@ -19,8 +19,11 @@ class InvalidKey(ValueError):
 
 
 def generate_key() -> str:
-    """A fresh 256-bit key in URL-safe text."""
-    return secrets.token_urlsafe(32)
+    """A random 256-bit key. It never starts with ``-``, which a command line
+    would take for an option."""
+    while (key := secrets.token_urlsafe(32)).startswith("-"):
+        pass
+    return key
 
 
 def key_bytes(key: str) -> bytes:

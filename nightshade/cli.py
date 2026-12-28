@@ -5,6 +5,11 @@
   nightshade detect suspect/ --key-file my.key
   nightshade commit --key-file my.key
 
+One copy per recipient, and whose copy leaked:
+
+  nightshade embed src/ --key-file my.key --recipient alice --out for-alice/
+  nightshade trace leaked/ --key-file my.key --recipients names.txt
+
 ``python -m nightshade`` works the same way.
 """
 

@@ -34,13 +34,29 @@ Python often has two spellings that compile to the same program. Each such place
 | bare return | `return` | `return None` |
 | empty body | `pass` | `...` |
 
+The key also sets the **order of neighbouring functions**. Where two or more functions stand next to each other in a module or a class and nothing can notice a swap, they are sorted by `HMAC-SHA256(key, class and function name)`. Seven functions can stand in 5,040 orders, so a few of them carry as much evidence as a dozen sites.
+
 1. **Find sites.** Sites are found in a *canonical order*, and each is identified by a rename-proof "shape" hash of its test expression. Flipping one site never moves another. The ids are the same on every Python version from 3.10 to 3.14, so code marked today can be checked years later.
 2. **Choose bits with your key.** `bit = HMAC-SHA256(key, site_id)[0] & 1`. Without the key, the bits look like coin flips.
 3. **Edit text, not trees.** Each flip edits the original text, so comments, formatting, encoding and line endings stay. After every batch of edits the file is parsed again and its **canonical AST is compared with the original's**, and the result must still compile. Any edit that fails is rolled back.
 4. **Leave alone what is not free to change.** A site is skipped if a rewrite would break the program or its tooling: `list` or `dict` rebound by the module, a bare `return` in an async generator, `Callable[[], int]` and other type expressions, stub bodies and `return None` in functions annotated to return a value. Skipped sites are not scored either.
-5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`.
+   Functions stay where they are if a decorator, a default value or an annotation could run code that sees the others, if one uses another by name in its signature, if a comment heads the group, or if a tool reads their order, as pytest does with `test_*`.
+5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`. For the order, count the neighbouring pairs that stand as the key says. The chance of each count in a random order is known exactly (the Eulerian numbers). Fisher's method combines the two p-values.
 6. **Pool a directory correctly.** The same site id occurs in many files (every file has a "first bare `return`") and always gets the same key bit, so repeated ids are not independent evidence. A directory scan counts one majority vote per distinct id. It also tests the best single file, so one copied file in a large project is found, and corrects the p-value for the number of files tried.
 7. **Control.** Every detection also scores the same code under up to **1,000 wrong keys**, derived from your key so results are reproducible. The app shows their median, which should sit near 50%, and the share that reach p < 0.05, which should be about 5%. One wrong key is a single coin-flip draw and can land high by luck; a thousand show what chance looks like for that exact code.
+8. **Say when there is too little code.** If even a perfect copy of the mark could not reach p < 0.001, the verdict is *too little code to decide*, not *not detected*.
+
+### One copy per recipient
+
+Give every recipient a copy with a mark of its own, and a leaked copy tells you whose it was:
+
+```bash
+nightshade embed src/ --key-file my.key --recipient alice --out for-alice/
+nightshade embed src/ --key-file my.key --recipient bob   --out for-bob/
+nightshade trace leaked/ --key-file my.key --recipients names.txt
+```
+
+Each recipient's key is derived from yours, so there is still one secret to keep. `trace` multiplies the p-value by the number of recipients it tried. Two recipients who compare their copies can see where they differ, and mixing them weakens both marks.
 
 ## Results (measured, reproducible)
 
@@ -83,6 +99,7 @@ nightshade commit --key-file my.key                         # the hash you can p
 ```
 
 - The key can also come from `NIGHTSHADE_KEY`, from standard input (`--key-file -`) or from `--key`, which other users of the machine can see in the process list.
+- `embed --keep-order` leaves every function where it is and marks spellings only.
 - `embed --dry-run` reports without writing. Files that cannot be parsed are left as they are and named in a warning. `--out` receives the Python files only.
 - `detect --exit-code` exits with status 1 if the fingerprint is not detected, for use in scripts. Errors exit with status 2.
 - `--json` prints a machine-readable report, and `--exclude GLOB` leaves files out.
@@ -96,6 +113,7 @@ key = nightshade.generate_key()
 marked = nightshade.embed(source, key)["marked"]
 nightshade.detect(marked, key)["p"]
 nightshade.detect_many([("a.py", a), ("b.py", b)], key)["verdict"]
+nightshade.trace([("a.py", a)], key, ["alice", "bob"])["matches"]
 ```
 
 ### Web app
@@ -133,7 +151,7 @@ pip install -e ".[dev]"
 pytest && ruff check . && ruff format --check . && mypy
 ```
 
-Site ids are a storage format. `tests/test_format.py` pins them, and a change that breaks it would make existing marks unreadable.
+Site ids, function ids and ranks are a storage format. `tests/test_format.py` and `tests/test_order.py` pin them, and a change that breaks those tests would make existing marks unreadable.
 
 ## Honest limits and related work
 
@@ -147,6 +165,6 @@ Site ids are a storage format. `tests/test_format.py` pins them, and a change th
 - **Scope of the evidence.** Nightshade-Py proves that *code text* carries your fingerprint. Proving that a *model* trained on your code is a harder problem, which needs probes run against the model. That is future work.
 - **The key must come first.** A p-value only means something for a key that was fixed before the suspicious code was seen. Anyone can try millions of keys until one happens to match. So publish the commitment, `sha256(key)`, when you mark your code (`nightshade commit` prints it), somewhere with a date others trust.
 - **Use a random key.** A short key can be guessed from its commitment. `nightshade keygen` makes a 256-bit one. Keys over 64 bytes are refused for marking, because HMAC would reduce them to the very hash you publish.
-- **Behaviour means what the program computes.** Code that inspects itself (its own source text, line numbers, bytecode or the order of `locals()`) can see the difference. Linters may too: rules such as ruff's `C408` or `RET505` prefer one of the two spellings.
+- **Behaviour means what the program computes.** Code that inspects itself (its own source text, line numbers, bytecode, or the order of `locals()` and `vars()`) can see the difference. Linters may too: rules such as ruff's `C408` or `RET505` prefer one of the two spellings.
 
 Built at UET Taxila Hack Day 2026.
