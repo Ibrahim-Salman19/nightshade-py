@@ -24,6 +24,7 @@
     protectView: 'diff',
     viewerMode: 'diff',
     srcTouched: false,
+    atkTouched: false,
     verKeyTouched: false
   };
 
@@ -323,6 +324,9 @@
       $('#atk-src').value = r.marked;
       $('#ver-src').value = r.marked;
       if (!state.verKeyTouched) $('#ver-key').value = key;
+      state.atkTouched = false;
+      $('#ver-orig').disabled = false;
+      $('#ver-orig').checked = true;
       resetAttacks();
       toast('Fingerprint embedded: ' + kn(r.n_set, r.n_sites) + ' sites set, ' + orderOf(r).moved + ' functions moved.', 'ok');
       return true;
@@ -420,7 +424,9 @@
     state.pending[id] = true;
     state.results[id] = { status: 'pending', input: code };
     renderAttackTable(); updateAttackButtons();
-    return api('/api/attack', { code: code, key: key, attack: id }, id === 'gemini' ? 120000 : 45000).then(function (r) {
+    var body = { code: code, key: key, attack: id };
+    if (state.embed && !state.atkTouched) body.original = state.original;
+    return api('/api/attack', body, id === 'gemini' ? 120000 : 45000).then(function (r) {
       if (!r.detect || typeof r.detect !== 'object') throw new Error('The server returned no detection result.');
       state.results[id] = { status: 'done', input: code, data: r };
       if (!state.selected || state.selected === id) state.selected = id;
@@ -557,8 +563,10 @@
     if (!key) { toast('Enter the secret key to verify with.', 'err'); return; }
     var btn = $('#detect-btn');
     setBusy(btn, true);
-    api('/api/detect', { code: code, key: key }, 45000).then(function (r) {
-      renderVerdict(r);
+    var body = { code: code, key: key };
+    if ($('#ver-orig').checked) body.original = state.original;
+    api('/api/detect', body, 45000).then(function (r) {
+      renderVerdict(r, 'original' in body);
     }).catch(function (e) {
       toast('Detect failed: ' + e.message, 'err');
     }).then(function () { setBusy(btn, false); });
@@ -584,7 +592,7 @@
     return 'Median of ' + c.keys + ' wrong keys (p = ' + fmtP(c.p) + '). ' + (100 * c.frac_p05).toFixed(1) + '% of wrong keys reach p < 0.05; chance predicts 5%.';
   }
 
-  function renderVerdict(r) {
+  function renderVerdict(r, compared) {
     var c = pClass(r.p), ctl = r.control || {};
     var fallback = c === 'ok' ? 'Fingerprint detected' : c === 'warn' ? 'Weak evidence' : 'No fingerprint found';
     var title = typeof r.verdict === 'string' && r.verdict.trim() ? r.verdict.trim() : fallback;
@@ -596,6 +604,7 @@
     else if (c === 'ok') explain = 'If this code were unrelated to yours, the chance of matching your key this well is <strong>' + esc(odds(r.p)) + '</strong>.' + (order.pairs && order.p < 1e-3 && !(r.site_p < 0.05) ? ' The spelling was rewritten, but the functions still stand in the order your key gave them.' : '');
     else if (c === 'warn') explain = 'Some agreement with your key, but not enough to rule out chance with confidence. More sites, or a less rewritten copy, would settle it.';
     else explain = 'The agreement with your key looks like chance. Either this code was not derived from your marked code, or the key is different.';
+    if (compared && !order.pairs) explain += ' Fewer than two functions of the original were recognised here, so their order could not be tested.';
     var sites = Array.isArray(r.sites) ? r.sites.slice().sort(function (a, b) { return (a.line || 0) - (b.line || 0); }) : [];
     var rows = sites.map(function (s) {
       return '<tr><td class="num">' + esc(s.line) + '</td><td><span class="kind"><span class="chip ' + (s.match ? 'm' : 'x') + '">' + esc(s.kind) + '</span>' + esc(s.kind_name || '') + '</span></td>' +
@@ -651,6 +660,7 @@
       b.addEventListener('click', function () { runAttack(b.getAttribute('data-attack')); });
     });
     $('#src').addEventListener('input', function () { state.srcTouched = true; updateSrcMeta(); });
+    $('#atk-src').addEventListener('input', function () { state.atkTouched = true; });
     $('#key').addEventListener('input', function () { if (!state.verKeyTouched) $('#ver-key').value = $('#key').value; });
     $('#ver-key').addEventListener('input', function () { state.verKeyTouched = true; });
     $('#copy-marked').addEventListener('click', function () { if (state.embed) copyWithToast(state.embed.marked, 'Marked code'); });

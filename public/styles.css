@@ -178,6 +178,9 @@ details.sites summary{cursor:pointer;color:var(--muted);font-size:14px;padding:4
 .metric span{font-size:12.5px;color:var(--muted)}
 @media (max-width:520px){.metrics{grid-template-columns:minmax(0,1fr)}.metric{border-left:0;border-top:1px solid var(--line)}.metric:first-child{border-top:0}}
 .barlbl{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:6px;gap:10px}
+.check{display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13px;color:var(--muted);cursor:pointer}
+.check input{margin:2px 0 0;accent-color:var(--text)}
+.check:has(input:disabled){opacity:.6;cursor:default}
 .bar + .barlbl{margin-top:14px}
 .barlbl b{color:var(--text);font-family:var(--mono);font-weight:500}
 .bar{position:relative;height:16px;border-radius:4px;background:var(--panel2);display:flex;overflow:hidden;gap:2px}

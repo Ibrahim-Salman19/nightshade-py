@@ -50,3 +50,15 @@ def test_deploy_bundle_excludes_pyproject():
     from nightshade.gemini import TIMEOUT_S
 
     assert limit - 15 >= max(EMBED_BUDGET_S, TIMEOUT_S)
+
+
+def test_the_page_sends_only_fields_the_api_knows():
+    with open("public/app.js", encoding="utf-8") as fh:
+        js = fh.read()
+    with open("api/index.py", encoding="utf-8") as fh:
+        api = fh.read()
+    sent = set(re.findall(r"\bbody\.(\w+) =", js))
+    for fields in re.findall(r"var body = \{([^}]*)\}|api\('/api/\w+', \{([^}]*)\}", js):
+        sent |= set(re.findall(r"(\w+):", "".join(fields)))
+    assert {"code", "key", "attack", "original"} <= sent
+    assert all(f'body.get("{name}"' in api for name in sent)
