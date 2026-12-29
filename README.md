@@ -10,7 +10,7 @@ The fingerprint sits in two places: in small choices between two spellings of th
 
 1. Open **https://nightshade-py.vercel.app** and click **Run the full demo**. It embeds a fingerprint in the sample program, then runs every attack on it, including a Gemini rewrite (7–14 s).
 2. **Protect:** the diff shows the small rewrites (`[]` → `list()`, a swapped if/else, `return` → `return None`). The tiles show how many sites were found and how many were rewritten. The functions change places too. The program's behaviour does not change.
-3. **Attack lab:** one row per attack, with the matching sites, the function pairs in key order, the p-value and a verdict. Reformat, rename and strip each leave 30 of 31 sites and every function pair (p below 1e-12).
+3. **Attack lab:** one row per attack, with the matching sites, the functions in key order, the p-value and a verdict. Reformat, rename and strip each leave 30 of 31 sites and all 14 functions in order (p = 2.1e-14).
 4. **Verify:** the detector's verdict for the suspicious code, next to the control: the same code scored under 1,000 wrong keys, whose median should sit near 50%. Use **Send to Verify** in the Attack lab to check any attacked version yourself.
 
 ## Why it matters
@@ -41,10 +41,10 @@ The key also sets the **order of neighbouring functions**. Where two or more fun
 3. **Edit text, not trees.** Each flip edits the original text, so comments, formatting, encoding and line endings stay. After every batch of edits the file is parsed again and its **canonical AST is compared with the original's**, and the result must still compile. Any edit that fails is rolled back.
 4. **Leave alone what is not free to change.** A site is skipped if a rewrite would break the program or its tooling: `list` or `dict` rebound by the module, a bare `return` in an async generator, `Callable[[], int]` and other type expressions, stub bodies and `return None` in functions annotated to return a value. Skipped sites are not scored either.
    Functions stay where they are if a decorator, a default value or an annotation could run code that sees the others, if one uses another by name in its signature, if a comment heads the group, or if a tool reads their order, as pytest does with `test_*`.
-5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`. For the order, count the neighbouring pairs that stand as the key says. The chance of each count in a random order is known exactly (the Eulerian numbers). Fisher's method combines the two p-values.
+5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`. For the order, count the functions that stand after their neighbour as the key says (the Eulerian numbers give the chance of each count). With your original at hand, count the longest run of functions that still stand in the key's order, so one that was moved costs one (the hook length formula gives the chance). Which of the two is used does not depend on the key. Fisher's method combines the two p-values.
 6. **Pool a directory correctly.** The same site id occurs in many files (every file has a "first bare `return`") and always gets the same key bit, so repeated ids are not independent evidence. A directory scan counts one majority vote per distinct id. It also tests the best single file, so one copied file in a large project is found, and corrects the p-value for the number of files tried.
 7. **Control.** Every detection also scores the same code under up to **1,000 wrong keys**, derived from your key so results are reproducible. The app shows their median, which should sit near 50%, and the share that reach p < 0.05, which should be about 5%. One wrong key is a single coin-flip draw and can land high by luck; a thousand show what chance looks like for that exact code.
-8. **Compare with your original.** You still have the source, and `--original src/` puts it to use. Every function in the suspicious code is compared with yours by what it does: the words in its strings, its numbers, the methods and functions it calls. A function that was recognised counts for the order even if it has a new name. Its sites are read under the ids they had in your marked copy, wherever the function stands now, and code that somebody added is left out. What is compared never depends on the key, so the p-value stays exact, even if you pass the marked copy as the original.
+8. **Compare with your original.** You still have the source, and `--original src/` puts it to use. Every function in the suspicious code is compared with yours by what it does: the words in its strings, its numbers, the methods and functions it calls. Those that were recognised help with the rest, because they show which new name stands for which old one and which class is which. What is left over is paired as well as possible: a wrong pair only adds noise. A function that was recognised counts for the order even if it has a new name. Its sites are read under the ids they had in your marked copy, wherever the function stands now, and code that somebody added is left out. What is compared never depends on the key, nor on where a function stands, so the p-value stays exact, even if you pass the marked copy as the original. `-v` and the web app list which function was taken for which. In a directory, a file counts towards the total only with its clear matches if they are fewer than half of its functions, so unrelated files do not drown the evidence.
 9. **Say when there is too little code.** If even a perfect copy of the mark could not reach p < 0.001, the verdict is *too little code to decide*, not *not detected*.
 
 ### One copy per recipient
@@ -67,22 +67,22 @@ Each recipient's key is derived from yours, so there is still one secret to keep
 - **stdlib sweep** (`python3 eval/stdlib_sweep.py 80`, log in `eval/results_stdlib.txt`). Across **80 CPython modules (3,063 sites, 1,787 functions moved)**:
   - 0 crashes and 0 equivalence failures;
   - 2,933 sites set (95.8%), and every one survived a full `ast.unparse` reformat;
-  - the mark is found in all 64 modules that have functions to order and enough code. After every identifier is renamed, it is still found in 48 of them, and in **all 64 with `--original`**. If the functions are then sorted by name as well, 52 remain with `--original`;
+  - the mark is found in all 64 modules that have functions to order and enough code. After every identifier is renamed, it is still found in 48 of them, and in **all 64 with `--original`**. If the functions are then sorted by name as well, 50 remain with `--original`;
   - unmarked files under 2,000 unrelated keys: 0.03% of single-file tests and none of the whole-directory tests reach p < 0.001 (the limit is 0.1%). It stays that way when a marked copy is given as the original. Counting repeated ids as independent, as the first version did, gave 8.3%.
-- **Real formatters** (marked `demo.py`, `shlex.py` and `csv.py`; 72 distinct sites, 27 function pairs):
+- **Real formatters** (marked `demo.py`, `shlex.py` and `csv.py`; 72 distinct sites, 34 functions to order):
 
-  | After | Sites matched | Function pairs in order | p |
+  | After | Sites matched | Functions in order | p |
   |---|---|---|---|
-  | not marked | 35/70 | 16/27 | 0.54 |
-  | marking only | 69/72 | 27/27 | 8.4e-31 |
-  | `black` or `ruff format` | 69/72 | 27/27 | 8.4e-31 |
-  | `ruff check --fix --unsafe-fixes` | 61/72 | 27/27 | 3.8e-23 |
-  | the same with `--select ALL` | 53/87 | 27/27 | 9.0e-16 |
-  | every identifier renamed | 69/72 | 12/28 | 9.6e-16 |
-  | the same, with `--original` | 69/72 | 27/27 | 8.4e-31 |
+  | not marked | 35/70 | 23/34 | 0.54 |
+  | marking only | 69/72 | 34/34 | 8.4e-31 |
+  | `black` or `ruff format` | 69/72 | 34/34 | 8.4e-31 |
+  | `ruff check --fix --unsafe-fixes` | 61/72 | 34/34 | 3.8e-23 |
+  | the same with `--select ALL` | 53/87 | 34/34 | 9.0e-16 |
+  | every identifier renamed | 69/72 | 19/35 | 9.6e-16 |
+  | the same, with `--original` | 69/72 | 34/34 | 8.4e-31 |
 
   `--select ALL` turns on every lint rule ruff has, including those that rewrite `dict()`, `return` and `else` after `return`. The sites alone would not pass there (p = 0.03). The order of the functions does.
-- **Demo app** (`samples/demo.py`, 31 sites, 12 function pairs): the marked program's output is byte-identical. Reformat and strip leave 30 sites and all pairs (p = 2.1e-14). Rename does too when the original is given (p = 1.4e-13).
+- **Demo app** (`samples/demo.py`, 31 sites, 14 functions to order): the marked program's output is byte-identical. Reformat and strip leave 30 sites and all functions in order (p = 2.1e-14). Rename does too when the original is given.
 - **Rewrites by language models** (`python3 eval/ai_rewrite.py score` repeats the scoring; the answers are in `eval/ai_rewrites/`). Two open models rewrote three marked programs of 12 to 22 functions. *Refactor* is the prompt of the web app. *Disguise* tells the model to rename everything, restructure the code inside the functions and reword all text, so that nobody can tell where the program came from. Detected means p < 0.001:
 
   | Model | Task | Lines kept | By name only | With `--original` | With `--original`, after the functions were also sorted |

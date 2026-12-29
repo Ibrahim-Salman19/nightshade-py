@@ -612,6 +612,10 @@
       return '<tr><td class="num">' + esc(s.line) + '</td><td><span class="kind"><span class="chip ' + (s.match ? 'm' : 'x') + '">' + esc(s.kind) + '</span>' + esc(s.kind_name || '') + '</span></td>' +
         '<td class="num">' + esc(s.bit) + '</td><td class="num">' + esc(s.target) + '</td><td>' + (s.match ? '<span class="yes" style="color:var(--ok)">match</span>' : '<span class="no">no</span>') + '</td></tr>';
     }).join('');
+    var names = Array.isArray(r.recognised) ? r.recognised : [];
+    var pairs = names.map(function (f) {
+      return '<tr><td class="num">' + esc(f.line) + '</td><td><code>' + esc(f.name) + '</code></td><td><code>' + esc(f.original) + '</code></td><td>' + (f.clear ? 'clear' : '<span class="no">a guess</span>') + '</td></tr>';
+    }).join('');
     $('#ver-result').innerHTML =
       '<div class="verdict ' + c + '">' +
         '<div class="vh">' + verdictBadge(r.p, null).replace('Survived', 'Detected').replace('Not detected', 'Inconclusive') + '<h3>' + esc(title) + '</h3></div>' +
@@ -629,6 +633,7 @@
           barHtml(ctl.k, ctl.n, null, 'thin') +
           (typeof ctl.frac_p05 === 'number' ? '<div class="ctrlnote" style="margin-top:8px">' + esc((100 * ctl.frac_p05).toFixed(1)) + '% of wrong keys reach p &lt; 0.05 (chance predicts 5%).</div>' : '') + '</div>' +
         '<p class="explain">' + explain + '</p>' +
+        (pairs ? '<details class="sites"><summary>Functions recognised from the original (' + names.length + ')</summary><p class="ctrlnote" style="margin-top:8px">Compared by what they do, without your key. How alike they are does not count towards the p-value.</p><div class="tblwrap scrolltbl" style="margin-top:8px"><table class="tbl"><thead><tr><th>Line</th><th>Function here</th><th>Your original</th><th>Match</th></tr></thead><tbody>' + pairs + '</tbody></table></div></details>' : '') +
         (rows ? '<details class="sites"><summary>Per-site evidence (' + sites.length + ')</summary><div class="tblwrap scrolltbl" style="margin-top:8px"><table class="tbl"><thead><tr><th>Line</th><th>Kind</th><th>Bit found</th><th>Key bit</th><th>Match</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>' : '') +
       '</div>';
   }

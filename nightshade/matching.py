@@ -19,7 +19,8 @@ import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TypedDict
 from zlib import crc32
 
 from .alignment import Layout, Shared, Survey
@@ -143,6 +144,17 @@ class Compared:
 
     order: list[list[str]]  # function ids, one list per region, as written here
     shared: list[Shared]  # which sites here are sites of the original
+    names: list[Recognised] = field(default_factory=list)
+
+
+class Recognised(TypedDict):
+    """A function and the one in the original that it was taken for."""
+
+    line: int
+    name: str
+    original: str
+    file: str  # of the original
+    clear: bool  # False if this is the best guess for what was left over
 
 
 class Original:
@@ -155,6 +167,7 @@ class Original:
     def __init__(self, files: Iterable[tuple[str, str]], reorder: bool = True):
         self.skipped: list[dict[str, str]] = []
         self.functions: list[_Known] = []
+        self._files: list[str] = []
         self._layouts: list[Layout] = []
         self._outside: list[Places] = []  # per file, the sites outside all functions
         features: list[Counter[str]] = []
@@ -182,6 +195,7 @@ class Original:
                 known = _Known(fn.name, paths[id(fn)], len(self._layouts), fid, number, sites)
                 self.functions.append(known)
                 features.append(_features(fn))
+            self._files.append(file)
             self._layouts.append(Layout(survey, found, reorder))
             self._outside.append(outside)
         self._homes = [(known.file, known.path.rpartition(".")[0]) for known in self.functions]
@@ -354,6 +368,18 @@ class Original:
         found, guessed = self._match(tree)
         functions, survey = _functions(tree), Survey(tree)
         best = self._evidence(guessed, functions, survey)
+        paths = _paths(tree)
+        for r, i in sorted(guessed.items(), key=lambda pair: functions[pair[0]].lineno):
+            fn, known = functions[r], self.functions[i]
+            best.names.append(
+                {
+                    "line": fn.lineno,
+                    "name": paths[id(fn)][1:],
+                    "original": known.path[1:],
+                    "file": self._files[known.file],
+                    "clear": r in found,
+                }
+            )
         if len(found) >= _SURE * len(functions):
             return survey.sites, best, best
         return survey.sites, best, self._evidence(found, functions, survey, guess=False)

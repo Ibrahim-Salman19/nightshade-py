@@ -291,3 +291,24 @@ def test_guesses_in_foreign_files_do_not_count_for_the_tree():
     ]
     assert results[1]["pooled_p"] <= 100 * results[0]["pooled_p"] < 1e-9
     assert [f["p"] < 1e-3 for f in results[1]["files"]] == [True, False, False]
+
+
+def test_the_report_says_which_function_is_which(tmp_path, capsys):
+    r = detect(STOLEN, KEY, original=Original([("shop.py", SHOP)]))
+    assert [(f["line"], f["name"], f["original"], f["file"]) for f in r["recognised"]] == [
+        (3, "Item.put_back", "Product.release", "shop.py"),
+        (6, "Item.take", "Product.reserve", "shop.py"),
+        (11, "Item.has", "Product.is_available", "shop.py"),
+        (15, "show", "money", "shop.py"),
+    ]
+    assert "recognised" not in detect(STOLEN, KEY)
+
+    (tmp_path / "stolen.py").write_text(STOLEN, encoding="utf-8")
+    (tmp_path / "shop.py").write_text(SHOP, encoding="utf-8")
+    args = ["detect", str(tmp_path / "stolen.py"), "--key", KEY, "-v"]
+    main([*args, "--original", str(tmp_path / "shop.py")])
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if "Item.take" in ln)
+    assert line.split()[:3] == ["6", "Item.take", "<-"]
+    assert line.split()[4] == "Product.reserve"
+    main(args)
+    assert "<-" not in capsys.readouterr().out

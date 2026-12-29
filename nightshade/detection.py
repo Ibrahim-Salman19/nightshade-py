@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
 from .alignment import Shared
 from .core import KIND_NAMES, Site, active, collect_sites, key_bit
 from .keys import key_bytes, recipient_key
-from .matching import Original
+from .matching import Original, Recognised
 from .order import count_in_order, distinct, sequences
 from .stats import (
     LONGEST_RUN,
@@ -48,6 +48,7 @@ class Findings:
     spelled: list[Evidence]  # a site id and the bit it shows
     # With the original: the sites that stem from it, and the bit each shows here.
     shared: list[tuple[Shared, list[int]]] | None = None
+    names: list[Recognised] = field(default_factory=list)
 
     def votes(self, key: bytes) -> list[Evidence]:
         """The site ids to test, each one once, and the bits they show."""
@@ -95,7 +96,9 @@ def _analyse(code: str, original: Original | None) -> tuple[list[Site], Findings
             return sites, found, found
         sites, *compared = original.compare(tree)
         bits = [site.bit for site in sites]
-        found, sure = (Findings(c.order, [], [(s, bits) for s in c.shared]) for c in compared)
+        found, sure = (
+            Findings(c.order, [], [(s, bits) for s in c.shared], c.names) for c in compared
+        )
         return sites, found, sure
     except (RecursionError, MemoryError) as exc:
         raise SourceError(TOO_DEEP) from exc
@@ -189,6 +192,7 @@ def detect(
     Pass ``original``, your own source, whenever you have it. Functions are then
     recognised by what they do, and only what stems from the original is scored.
     That often finds the mark in code that was renamed, reordered or reworked.
+    ``recognised`` lists which function here was taken for which one of yours.
 
     Raises SyntaxError or SourceError if the code cannot be read.
     """
@@ -198,6 +202,7 @@ def detect(
     out |= {"verdict": verdict(out["p"], found.best_p(out["n"])), "detected": detected(out["p"])}
     ids = [(s.sid, s) for s in sites]
     if found.shared is not None:
+        out["recognised"] = found.names
         ids = [(sid, sites[here]) for shared, _ in found.shared for sid, here in shared.ids(kb)]
         ids.sort(key=lambda pair: pair[1].line)
     out["sites"] = [
@@ -228,6 +233,9 @@ def detect_many(
     evidence = read_files(files, original)
     out, rows = _score_files(kb, evidence)
     out |= {"files": rows, "skipped": evidence.skipped}
+    if original is not None:
+        for row, found in zip(rows, evidence.found, strict=True):
+            row["recognised"] = found.names
     if with_control:
         out["control"] = wrong_key_control(evidence.pooled, key, out["pooled_p"])
     return out

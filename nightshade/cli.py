@@ -26,8 +26,9 @@ from typing import Any, NoReturn
 from . import __version__
 from .detection import detect_many, trace
 from .keys import commitment, generate_key, is_weak, marking_key_bytes, recipient_key
-from .matching import Original
+from .matching import Original, Recognised
 from .sources import python_files, read_source, write_bytes, write_source
+from .stats import detected
 from .text import describe_error
 from .watermark import embed
 
@@ -196,6 +197,8 @@ def _print_detection(r: dict[str, Any], verbose: bool) -> None:
     if verbose:
         for row in files:
             print(f"{_evidence(row)}  p={_fmt_p(row['p'])}  {row['file']}")
+            if len(files) == 1 or detected(row["p"]):
+                _print_recognised(row.get("recognised", []))
         print()
     order, control = r["order"], r["control"]
     print(f"files      {len(files)}")
@@ -211,6 +214,14 @@ def _print_detection(r: dict[str, Any], verbose: bool) -> None:
         )
     print(f"p-value    {_fmt_p(r['p'])}")
     print(f"verdict    {r['verdict']}")
+
+
+def _print_recognised(names: list[Recognised]) -> None:
+    """Which function is which of the original. The key plays no part in this."""
+    width = max((len(f["name"]) for f in names), default=0)
+    for f in names:
+        note = "" if f["clear"] else "  (a guess)"
+        print(f"  {f['line']:5}  {f['name']:{width}}  <- {f['file']}: {f['original']}{note}")
 
 
 def _rate(k: int, n: int) -> str:
