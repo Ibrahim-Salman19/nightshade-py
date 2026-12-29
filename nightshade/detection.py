@@ -84,34 +84,40 @@ class Files:
     skipped: list[dict[str, str]]
 
 
-def _analyse(code: str, original: Original | None) -> tuple[list[Site], Findings]:
+def _analyse(code: str, original: Original | None) -> tuple[list[Site], Findings, Findings]:
+    """The sites, the findings, and those of them that count among many files."""
     src, tree = read(code)
     try:
         if original is None:
             sites = list(active(collect_sites(tree)))
             order = sequences(tree, Text(src, tree))
-            return sites, Findings(order, [(s.sid, s.bit) for s in sites])
-        order, sites, shared = original.compare(tree)
-        return sites, Findings(order, [], [(s, [site.bit for site in sites]) for s in shared])
+            found = Findings(order, [(s.sid, s.bit) for s in sites])
+            return sites, found, found
+        sites, *compared = original.compare(tree)
+        bits = [site.bit for site in sites]
+        found, sure = (Findings(c.order, [], [(s, bits) for s in c.shared]) for c in compared)
+        return sites, found, sure
     except (RecursionError, MemoryError) as exc:
         raise SourceError(TOO_DEEP) from exc
 
 
 def read_files(files: Iterable[tuple[str, str]], original: Original | None = None) -> Files:
     """Collect the evidence in (name, code) pairs."""
-    names, found, skipped = [], [], []
+    names, found, sure, skipped = [], [], [], []
     for name, code in files:
         try:
-            findings = _analyse(code, original)[1]
+            _, findings, among_many = _analyse(code, original)
         except (SyntaxError, ValueError) as exc:
             skipped.append({"file": name, "error": describe_error(exc)})
             continue
         names.append(name)
         found.append(findings)
+        sure.append(among_many)
+    pool = sure if len(found) > 1 else found
     pooled = Findings(
-        distinct(f.order for f in found),
-        majority_votes(f.spelled for f in found),
-        None if original is None else [s for f in found for s in f.shared or ()],
+        distinct(f.order for f in pool),
+        majority_votes(f.spelled for f in pool),
+        None if original is None else [s for f in pool for s in f.shared or ()],
     )
     return Files(names, found, pooled, skipped)
 
@@ -187,7 +193,7 @@ def detect(
     Raises SyntaxError or SourceError if the code cannot be read.
     """
     kb = key_bytes(key)
-    sites, found = _analyse(code, original)
+    sites, found, _ = _analyse(code, original)
     out = _score(kb, found)
     out |= {"verdict": verdict(out["p"], found.best_p(out["n"])), "detected": detected(out["p"])}
     ids = [(s.sid, s) for s in sites]

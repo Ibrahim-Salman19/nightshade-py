@@ -276,3 +276,18 @@ def test_the_class_and_the_attributes_of_a_function_help_to_recognise_it():
         ".Item.has": ".Product.is_available",
         ".show": ".money",
     }
+
+
+def test_guesses_in_foreign_files_do_not_count_for_the_tree():
+    original = Original([("orders.py", load(ORDERS))])
+    stolen = ("stolen.py", rename(embed(load(ORDERS), KEY)["marked"]))
+    foreign = [("demo.py", rename(load(DEMO))), ("logstats.py", rename(load(LOGSTATS)))]
+    alone = read_files([stolen], original)
+    mixed = read_files([stolen, *foreign], original)
+    assert sum(f.functions for f in mixed.found[1:]) >= 10  # guessed, for the test of each file
+    assert mixed.pooled.functions == alone.pooled.functions
+    results = [
+        detect_many(files, KEY, original=original) for files in ([stolen], [stolen, *foreign])
+    ]
+    assert results[1]["pooled_p"] <= 100 * results[0]["pooled_p"] < 1e-9
+    assert [f["p"] < 1e-3 for f in results[1]["files"]] == [True, False, False]

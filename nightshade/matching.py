@@ -33,6 +33,7 @@ _LEAST = 0.02  # leftovers are paired if they are at least this similar
 _ROUNDS = 6
 _HOME = 2.0  # how much more a function counts that is in the expected class
 _UNKNOWN = 0.3  # weight of features that the original does not have
+_SURE = 0.5  # share of clear matches in code that surely stems from the original
 _SAME_WORD = 0.4  # how often a new word must stand where an old one was (Dice)
 _COMMON = 300  # features in more functions than this say too little and cost too much
 
@@ -136,6 +137,14 @@ def _places(survey: Survey, functions: list[FunctionNode]) -> tuple[list[Places]
     return inside, outside
 
 
+@dataclass(frozen=True)
+class Compared:
+    """What code has in common with the original."""
+
+    order: list[list[str]]  # function ids, one list per region, as written here
+    shared: list[Shared]  # which sites here are sites of the original
+
+
 class Original:
     """The original source, given as (name, code) pairs.
 
@@ -205,7 +214,11 @@ class Original:
         }
 
     def match_index(self, tree: ast.AST) -> dict[int, int]:
-        """Which function here is which function of the original, by position.
+        """Which function here is which function of the original, by position."""
+        return self._match(tree)[1]
+
+    def _match(self, tree: ast.AST) -> tuple[dict[int, int], dict[int, int]]:
+        """The functions that were clearly recognised, and those with guesses added.
 
         What has been recognised helps to recognise the rest: the names it was
         given, the words that took the place of others, and the class it is in.
@@ -231,8 +244,9 @@ class Original:
             if found == previous:
                 break
         self._same_path(tree, found)
-        self._leftovers(rows, [paths[id(fn)] for fn in functions], found)
-        return dict(sorted(found.items()))
+        guessed = dict(found)
+        self._leftovers(rows, [paths[id(fn)] for fn in functions], guessed)
+        return found, guessed
 
     def _compare(self, features: Counter[str]) -> dict[int, float]:
         """The functions of the original that resemble this one (cosine)."""
@@ -330,18 +344,34 @@ class Original:
                 if r not in found and i not in taken:
                     found[r] = i
 
-    def compare(self, tree: ast.AST) -> tuple[list[list[str]], list[Site], list[Shared]]:
-        """The evidence in ``tree``: function ids as ``order.sequences`` gives them,
-        the sites here, and which of them are sites of the original."""
-        matches = self.match_index(tree)
+    def compare(self, tree: ast.AST) -> tuple[list[Site], Compared, Compared]:
+        """The sites in ``tree``, what it has in common with the original, and the
+        part of that which should count if ``tree`` is one file of many.
+
+        Most files of a large tree may have nothing to do with the original. The
+        guesses made there would drown the evidence in the others.
+        """
+        found, guessed = self._match(tree)
+        functions, survey = _functions(tree), Survey(tree)
+        best = self._evidence(guessed, functions, survey)
+        if len(found) >= _SURE * len(functions):
+            return survey.sites, best, best
+        return survey.sites, best, self._evidence(found, functions, survey, guess=False)
+
+    def _evidence(
+        self,
+        matches: dict[int, int],
+        functions: list[FunctionNode],
+        survey: Survey,
+        guess: bool = True,
+    ) -> Compared:
         by_region: defaultdict[int, list[str]] = defaultdict(list)
-        for known in (self.functions[i] for i in matches.values()):
+        for known in (self.functions[i] for _, i in sorted(matches.items())):
             if known.region is not None:
                 by_region[known.region].append(known.fid)
         order = distinct([[p for ids in by_region.values() for p in pieces(ids)]])
 
-        survey = Survey(tree)
-        inside, rest = _places(survey, _functions(tree))
+        inside, rest = _places(survey, functions)
         shared: dict[int, Shared] = {}
 
         def of(file: int) -> Shared:
@@ -350,6 +380,9 @@ class Original:
         for r, i in matches.items():
             known = self.functions[i]
             of(known.file).pairs += _pair(known.sites, inside[r], self._layouts[known.file].scored)
+        if not guess:
+            return Compared(order, list(shared.values()))
+        # Sites outside the recognised functions: go by their shape.
         for r, places in enumerate(inside):
             if r not in matches:
                 _merge(rest, places)
@@ -361,7 +394,7 @@ class Original:
             for i in {*self._in_file(file)} - {*matches.values()}:
                 _merge(theirs, self.functions[i].sites)
             of(file).groups += [(theirs[s], sorted(ns)) for s, ns in rest.items() if s in theirs]
-        return order, survey.sites, list(shared.values())
+        return Compared(order, list(shared.values()))
 
     def _in_file(self, file: int) -> Iterator[int]:
         return (i for i, known in enumerate(self.functions) if known.file == file)
