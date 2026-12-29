@@ -336,7 +336,7 @@
     }).then(function (ok) { setBusy(btn, false); return ok; });
   }
 
-  function orderOf(r) { return (r && r.order) || { pairs: 0, in_order: 0, moved: 0, p: 1 }; }
+  function orderOf(r) { return (r && r.order) || { functions: 0, in_order: 0, chance: 0, moved: 0, p: 1 }; }
 
   function embedChipMap() {
     var e = state.embed;
@@ -517,7 +517,7 @@
       var d = r.data.detect, c = d.control || {};
       var sel = state.selected === a.id ? ' sel' : '';
       return '<tr class="click' + sel + '" tabindex="0" data-row="' + a.id + '" aria-label="Show code after ' + esc(a.label) + '">' +
-        '<td>' + name + '</td><td class="num">' + kn(d.k, d.n) + '</td><td class="num">' + kn(orderOf(d).in_order, orderOf(d).pairs) + '</td>' +
+        '<td>' + name + '</td><td class="num">' + kn(d.k, d.n) + '</td><td class="num">' + kn(orderOf(d).in_order, orderOf(d).functions) + '</td>' +
         '<td class="num">' + fmtP(d.p) + '</td>' +
         '<td>' + verdictBadge(d.p, d.verdict) + '</td>' +
         '<td class="num muted" title="' + esc(ctlTip(c)) + '">' + share(c.frac_p05) + '</td></tr>';
@@ -534,7 +534,7 @@
     $('#viewer-meta').innerHTML =
       '<span>Model <b>' + esc(r.data.model || (id === 'gemini' ? 'gemini' : 'local')) + '</b></span>' +
       '<span>Spelling <b>' + kn(d.k, d.n) + '</b></span>' +
-      '<span>Order <b>' + kn(orderOf(d).in_order, orderOf(d).pairs) + '</b></span>' +
+      '<span>Order <b>' + kn(orderOf(d).in_order, orderOf(d).functions) + '</b></span>' +
       '<span>p <b>' + fmtP(d.p) + '</b></span>' +
       '<span>Wrong keys at p &lt; 0.05 <b>' + share(c.frac_p05) + '</b></span>';
     var chips = groupBy(d.sites, function (s) {
@@ -574,17 +574,19 @@
 
   function share(x) { return typeof x === 'number' ? (100 * x).toFixed(1) + '%' : '\u2014'; }
 
-  function barHtml(k, n, sites, cls) {
+  function barHtml(k, n, sites, cls, chance) {
     k = num(k); n = num(n);
+    var level = n > 0 && num(chance) >= 0 ? 100 * num(chance) / n : 50;
+    var mark = '<span class="chance" style="left:' + level.toFixed(1) + '%" title="Chance level: ' + Math.round(level) + '%"></span></div>';
     var inner;
     if (Array.isArray(sites) && sites.length && sites.length <= 240) {
       inner = sites.map(function (s) {
         return '<span class="sg' + (s.match ? ' m' : '') + '" title="Line ' + esc(s.line) + ': ' + esc(s.kind_name || s.kind || 'site') + (s.match ? ' (match)' : ' (no match)') + '"></span>';
       }).join('');
-      return '<div class="bar ' + cls + '" role="img" aria-label="' + k + ' of ' + n + ' match">' + inner + '<span class="chance" title="Chance level: 50%"></span></div>';
+      return '<div class="bar ' + cls + '" role="img" aria-label="' + k + ' of ' + n + ' match">' + inner + '' + mark;
     }
     var w = n > 0 && !isNaN(k) ? Math.max(0, Math.min(100, 100 * k / n)) : 0;
-    return '<div class="bar ' + cls + '" role="img" aria-label="' + (isNaN(k) ? 0 : k) + ' of ' + (isNaN(n) ? 0 : n) + ' match" style="gap:0"><span class="fill" style="width:' + w.toFixed(2) + '%"></span><span class="rest"></span><span class="chance" title="Chance level: 50%"></span></div>';
+    return '<div class="bar ' + cls + '" role="img" aria-label="' + (isNaN(k) ? 0 : k) + ' of ' + (isNaN(n) ? 0 : n) + ' match" style="gap:0"><span class="fill" style="width:' + w.toFixed(2) + '%"></span><span class="rest"></span>' + mark;
   }
 
   function ctlTip(c) {
@@ -599,12 +601,12 @@
     title = title.charAt(0).toUpperCase() + title.slice(1);
     var explain;
     var order = orderOf(r);
-    if (!(num(r.n) > 0) && !order.pairs) explain = 'This code has nothing that could carry a fingerprint, so there is nothing to test.';
+    if (!(num(r.n) > 0) && !order.functions) explain = 'This code has nothing that could carry a fingerprint, so there is nothing to test.';
     else if (/^too little/.test(r.verdict || '')) explain = 'Even a perfect copy of this code could not reach p &lt; 0.001. Check a longer file, or the whole project with the command line tool.';
-    else if (c === 'ok') explain = 'If this code were unrelated to yours, the chance of matching your key this well is <strong>' + esc(odds(r.p)) + '</strong>.' + (order.pairs && order.p < 1e-3 && !(r.site_p < 0.05) ? ' The spelling was rewritten, but the functions still stand in the order your key gave them.' : '');
+    else if (c === 'ok') explain = 'If this code were unrelated to yours, the chance of matching your key this well is <strong>' + esc(odds(r.p)) + '</strong>.' + (order.functions && order.p < 1e-3 && !(r.site_p < 0.05) ? ' The spelling was rewritten, but the functions still stand in the order your key gave them.' : '');
     else if (c === 'warn') explain = 'Some agreement with your key, but not enough to rule out chance with confidence. More sites, or a less rewritten copy, would settle it.';
     else explain = 'The agreement with your key looks like chance. Either this code was not derived from your marked code, or the key is different.';
-    if (compared && !order.pairs) explain += ' Fewer than two functions of the original were recognised here, so their order could not be tested.';
+    if (compared && !order.functions) explain += ' Fewer than two functions of the original were recognised here, so their order could not be tested.';
     var sites = Array.isArray(r.sites) ? r.sites.slice().sort(function (a, b) { return (a.line || 0) - (b.line || 0); }) : [];
     var rows = sites.map(function (s) {
       return '<tr><td class="num">' + esc(s.line) + '</td><td><span class="kind"><span class="chip ' + (s.match ? 'm' : 'x') + '">' + esc(s.kind) + '</span>' + esc(s.kind_name || '') + '</span></td>' +
@@ -615,15 +617,15 @@
         '<div class="vh">' + verdictBadge(r.p, null).replace('Survived', 'Detected').replace('Not detected', 'Inconclusive') + '<h3>' + esc(title) + '</h3></div>' +
         '<div class="metrics">' +
           '<div class="metric"><b>' + kn(r.k, r.n) + '</b><span>sites match your key</span></div>' +
-          '<div class="metric"><b>' + kn(order.in_order, order.pairs) + '</b><span>function pairs in your key\u2019s order</span></div>' +
+          '<div class="metric"><b>' + kn(order.in_order, order.functions) + '</b><span>functions in your key\u2019s order</span></div>' +
           '<div class="metric"><b>' + fmtP(r.p) + '</b><span>p-value</span></div>' +
         '</div>' +
         '<div class="barlbl"><span>Spelling</span><span><b>' + pct(r.k, r.n) + '</b> \u00b7 p ' + fmtP(r.site_p) + '</span></div>' +
         barHtml(r.k, r.n, sites, c === 'ok' ? 'ok' : '') +
-        '<div class="barlbl"><span>Function order</span><span><b>' + pct(order.in_order, order.pairs) + '</b> \u00b7 p ' + fmtP(order.p) + '</span></div>' +
-        barHtml(order.in_order, order.pairs, null, c === 'ok' ? 'ok' : '') +
-        '<div class="legend"><span><i style="background:' + (c === 'ok' ? '#16a34a' : '#57534e') + '"></i>matches your key</span><span><i style="background:#e7e5e4;border:1px solid #d6d3d1"></i>does not match</span><span><i style="background:none;border-left:2px dashed #1c1917;border-radius:0;width:2px"></i>chance (50%)</span></div>' +
-        '<div class="control"><div class="barlbl"><span>Control: same code, ' + (ctl.keys ? esc(ctl.keys.toLocaleString()) + ' wrong keys (median)' : 'wrong key') + '</span><span><b>' + kn(ctl.k, ctl.n) + '</b> sites \u00b7 <b>' + kn(ctl.in_order, ctl.pairs) + '</b> order \u00b7 p ' + fmtP(ctl.p) + '</span></div>' +
+        '<div class="barlbl"><span>Function order</span><span><b>' + pct(order.in_order, order.functions) + '</b> \u00b7 p ' + fmtP(order.p) + '</span></div>' +
+        barHtml(order.in_order, order.functions, null, c === 'ok' ? 'ok' : '', order.chance) +
+        '<div class="legend"><span><i style="background:' + (c === 'ok' ? '#16a34a' : '#57534e') + '"></i>matches your key</span><span><i style="background:#e7e5e4;border:1px solid #d6d3d1"></i>does not match</span><span><i style="background:none;border-left:2px dashed #1c1917;border-radius:0;width:2px"></i>chance</span></div>' +
+        '<div class="control"><div class="barlbl"><span>Control: same code, ' + (ctl.keys ? esc(ctl.keys.toLocaleString()) + ' wrong keys (median)' : 'wrong key') + '</span><span><b>' + kn(ctl.k, ctl.n) + '</b> sites \u00b7 <b>' + kn(ctl.in_order, ctl.functions) + '</b> order \u00b7 p ' + fmtP(ctl.p) + '</span></div>' +
           barHtml(ctl.k, ctl.n, null, 'thin') +
           (typeof ctl.frac_p05 === 'number' ? '<div class="ctrlnote" style="margin-top:8px">' + esc((100 * ctl.frac_p05).toFixed(1)) + '% of wrong keys reach p &lt; 0.05 (chance predicts 5%).</div>' : '') + '</div>' +
         '<p class="explain">' + explain + '</p>' +

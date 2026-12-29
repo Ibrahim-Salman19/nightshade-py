@@ -24,6 +24,7 @@ from .stats import (
     binom_pvalue,
     combine,
     detected,
+    expected_run,
     fisher,
     majority_votes,
     order_pvalue,
@@ -55,14 +56,14 @@ class Findings:
         )
 
     @property
-    def pairs(self) -> int:
-        """Neighbouring functions whose order can be compared."""
-        return sum(len(seq) - 1 for seq in self.order)
+    def functions(self) -> int:
+        """Functions whose order can be compared."""
+        return sum(len(seq) for seq in self.order)
 
     def best_p(self, n: int) -> float:
         """The p-value of code with ``n`` sites that agrees with the key everywhere."""
         sizes = [len(seq) for seq in self.order]
-        return _both(binom_pvalue(n, n), order_pvalue(self.pairs, sizes), n, self.pairs)
+        return _both(binom_pvalue(n, n), order_pvalue(self.functions, sizes), n, self.functions)
 
 
 @dataclass(frozen=True)
@@ -119,15 +120,15 @@ def order_report(key: bytes, order: Sequence[Sequence[str]]) -> dict[str, Any]:
     in_order = count_in_order(key, order)
     return {
         "functions": sum(sizes),
-        "pairs": sum(sizes) - len(sizes),
+        "chance": round(sum(map(expected_run, sizes)), 1),
         "in_order": in_order,
         "p": order_pvalue(in_order, sizes),
     }
 
 
-def _both(site_p: float, order_p: float, n: int, pairs: int) -> float:
+def _both(site_p: float, order_p: float, n: int, functions: int) -> float:
     """The two parts use unrelated outputs of the HMAC, so they are independent."""
-    if not pairs:
+    if not functions:
         return site_p
     return fisher(site_p, order_p) if n else order_p
 
@@ -137,7 +138,7 @@ def _score(key: bytes, found: Findings) -> dict[str, Any]:
     n, k = len(votes), sum(key_bit(key, sid) == bit for sid, bit in votes)
     order = order_report(key, found.order)
     site_p = binom_pvalue(k, n)
-    p = _both(site_p, order["p"], n, order["pairs"])
+    p = _both(site_p, order["p"], n, order["functions"])
     return {"n": n, "k": k, "site_p": site_p, "order": order, "p": p}
 
 
@@ -166,8 +167,8 @@ def detect(
 ) -> dict[str, Any]:
     """Score how strongly one file carries the fingerprint of `key`.
 
-    ``k`` of ``n`` sites and ``order["in_order"]`` of ``order["pairs"]``
-    neighbouring functions agree with the key. ``p`` combines both.
+    ``k`` of ``n`` sites and ``order["in_order"]`` of ``order["functions"]``
+    functions stand as the key says. ``p`` combines both.
 
     Pass ``original``, your own source, whenever you have it. Functions are then
     recognised by what they do, and only what stems from the original is scored.
@@ -258,8 +259,8 @@ def wrong_key_control(found: Findings, key: str, real_p: float) -> dict[str, Any
     Keys are derived from the real key, so results are reproducible.
     """
     n = len(found.votes(key_bytes(key)))
-    pairs, sizes = found.pairs, [len(seq) for seq in found.order]
-    n_keys = max(100, min(1000, 200_000 // max(n + pairs, 1)))
+    functions, sizes = found.functions, [len(seq) for seq in found.order]
+    n_keys = max(100, min(1000, 200_000 // max(n + functions, 1)))
     base = hashlib.sha256(key_bytes(key)).hexdigest()[:16]
     site_p = lru_cache(maxsize=None)(binom_pvalue)
     order_p = lru_cache(maxsize=None)(lambda k: order_pvalue(k, sizes))
@@ -269,7 +270,7 @@ def wrong_key_control(found: Findings, key: str, real_p: float) -> dict[str, Any
         votes = found.votes(kb)
         k = sum(key_bit(kb, sid) == bit for sid, bit in votes)
         in_order = count_in_order(kb, found.order)
-        p = _both(site_p(k, len(votes)), order_p(in_order), len(votes), pairs)
+        p = _both(site_p(k, len(votes)), order_p(in_order), len(votes), functions)
         scores.append((p, k, in_order))
     ps, ks, orders = (sorted(column) for column in zip(*scores, strict=True))
     p_med = ps[n_keys // 2]
@@ -277,7 +278,7 @@ def wrong_key_control(found: Findings, key: str, real_p: float) -> dict[str, Any
         "n": n,
         "k": ks[n_keys // 2],  # the median wrong key
         "k_max": ks[-1],
-        "pairs": pairs,
+        "functions": functions,
         "in_order": orders[n_keys // 2],
         "p": p_med,
         "verdict": verdict(p_med, found.best_p(n)),

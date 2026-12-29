@@ -1,5 +1,6 @@
 """Recognising renamed functions with the help of the original source."""
 
+import ast
 import json
 from pathlib import Path
 
@@ -11,13 +12,15 @@ from nightshade.attacks import rename, sort_functions
 from nightshade.cli import main
 from nightshade.detection import order_report, read_files
 from nightshade.keys import recipient_key
-from nightshade.matching import _functions
+from nightshade.matching import _features, _functions, _paths
 from nightshade.text import read
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "a-key-for-the-matching-tests"
 PROGRAMS = [ROOT / "samples/demo.py", *sorted((ROOT / "eval/samples").glob("*.py"))]
+DEMO = ROOT / "samples/demo.py"
 ORDERS = ROOT / "eval/samples/orders.py"
+LOGSTATS = ROOT / "eval/samples/logstats.py"
 
 
 def load(path):
@@ -31,8 +34,8 @@ def test_renamed_functions_are_recognised(path):
     renamed = rename(marked)
     by_name = detect(renamed, KEY)["order"]
     by_content = detect(renamed, KEY, original=Original([("a.py", source)]))["order"]
-    assert by_name["in_order"] < by_name["pairs"]
-    assert by_content["in_order"] == by_content["pairs"] >= 10
+    assert by_name["in_order"] < by_name["functions"]
+    assert by_content["in_order"] == by_content["functions"] >= 10
     assert by_content["p"] < 1e-6
 
 
@@ -57,7 +60,7 @@ def test_unmarked_code_stays_at_chance(path):
     keys = [f"unrelated-key-{i}" for i in range(5000)]
     for compare_with in (source, embed(source, KEY)["marked"]):
         found = read_files([("a.py", rename(source))], Original([("a.py", compare_with)]))
-        assert found.pooled.pairs >= 10
+        assert found.pooled.functions >= 10
         ps = [order_report(k.encode(), found.pooled.order)["p"] for k in keys]
         assert sum(p < 0.05 for p in ps) <= 300  # at most 250 expected, deviation 15
         assert sum(p < 0.001 for p in ps) <= 13  # at most 5 expected
@@ -73,13 +76,14 @@ def test_order_of_the_original_does_not_matter():
     assert max(results) < 1e-9
 
 
-def test_functions_that_look_the_same_are_left_out():
+def test_functions_that_look_the_same_are_only_guessed():
     source = (
         "def a(x):\n    return x + 1\n\n\ndef b(x):\n    return x + 1\n\n\ndef c(x):\n    pass\n"
     )
     renamed = source.replace("def a", "def p").replace("def b", "def q")
     matches = Original([("a.py", source)]).match_index(read(renamed)[1])
-    assert not {0, 1} & matches.keys()
+    assert sorted(matches.items())[2:] == [(2, 2)]
+    assert {matches[0], matches[1]} == {0, 1}
 
 
 def test_callers_are_recognised_through_the_functions_they_call():
@@ -135,10 +139,10 @@ def test_cli_detect_with_original(renamed_copy, capsys):
     found, mine = str(renamed_copy / "found.py"), str(renamed_copy / "mine")
     assert main(["detect", found, "--key", KEY, "--original", mine]) == 0
     out = capsys.readouterr().out
-    assert "order      16/16 match" in out
+    assert "order      20/20 functions in your key's order (chance: " in out
     assert "movable functions recognised" in out
     assert main(["detect", found, "--key", KEY, "--original", mine, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["order"]["in_order"] == 16
+    assert json.loads(capsys.readouterr().out)["order"]["in_order"] == 20
 
 
 def test_cli_trace_with_original(tmp_path, capsys):
@@ -148,7 +152,7 @@ def test_cli_trace_with_original(tmp_path, capsys):
     (tmp_path / "leak.py").write_text(leaked, encoding="utf-8")
     args = ["trace", str(tmp_path / "leak.py"), "--key", KEY, "--recipient", "bob"]
     assert main([*args, "--recipient", "al", "--original", str(tmp_path / "mine.py")]) == 0
-    assert "order 16/16" in capsys.readouterr().out
+    assert "order 20/20" in capsys.readouterr().out
 
 
 def test_cli_original_without_functions(renamed_copy, capsys):
@@ -167,7 +171,7 @@ def test_api_takes_the_original():
     without = route_post("attack", body)["detect"]["order"]
     with_it = route_post("attack", {**body, "original": source})["detect"]["order"]
     assert without["in_order"] < 14
-    assert with_it["in_order"] == with_it["pairs"] == 16
+    assert with_it["in_order"] == with_it["functions"] == 20
     body = {"code": rename(marked), "key": KEY, "original": source}
     assert route_post("detect", body)["order"] == with_it
 
@@ -179,3 +183,96 @@ def test_api_checks_the_original(original, status):
     with pytest.raises(ApiError) as err:
         route_post("detect", {"code": "x = 1", "key": KEY, "original": original})
     assert err.value.status == status
+
+
+# --------------------------------------------------------------------------- #
+# what the matching may not depend on
+# --------------------------------------------------------------------------- #
+TWINS = "".join(f"def f{i}(x):\n    return x\n\n\n" for i in range(24))
+
+
+def matched(suspect, source):
+    """Which function is taken for which, by name."""
+    tree, original = ast.parse(suspect), Original([("mine.py", source)])
+    paths = _paths(tree)
+    here = [paths[id(fn)] for fn in _functions(tree)]
+    return {here[r]: original.functions[i].path for r, i in original.match_index(tree).items()}
+
+
+@pytest.mark.parametrize(("ours", "theirs"), [(ORDERS, ORDERS), (DEMO, ORDERS), (None, None)])
+def test_where_functions_stand_does_not_matter(ours, theirs):
+    # Otherwise the order of a marked copy that is used as the original would
+    # carry over to unrelated code, which would then look marked.
+    suspect = rename(load(ours)) if ours else TWINS.replace("def f", "def g")
+    source = load(theirs) if theirs else TWINS
+    expected = matched(suspect, source)
+    assert len(expected) >= 10
+    for key in ("a", "b", "c"):
+        assert matched(embed(suspect, key)["marked"], embed(source, key)["marked"]) == expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    [*PROGRAMS, ROOT / "nightshade/order.py", ROOT / "nightshade/cli.py"],
+    ids=lambda p: p.stem,
+)
+def test_marking_changes_nothing_that_the_matching_looks_at(path):
+    def seen(code):
+        tree = ast.parse(code)
+        paths = _paths(tree)
+        return {paths[id(fn)]: _features(fn) for fn in _functions(tree)}
+
+    for key in ("a", "b", "c"):
+        assert seen(embed(load(path), key)["marked"]) == seen(load(path))
+
+
+def test_twins_do_not_look_marked():
+    marked = Original([("mine.py", embed(TWINS, KEY)["marked"])])
+    r = detect(TWINS.replace("def f", "def g"), KEY, original=marked)
+    assert r["order"]["functions"] == 24
+    assert not r["detected"]
+
+
+SHOP = """
+class Product:
+    def is_available(self, quantity):
+        return self.stock >= quantity > 0
+
+    def reserve(self, quantity):
+        if not self.is_available(quantity):
+            raise ValueError("not enough in stock")
+        self.stock -= quantity
+
+    def release(self, quantity):
+        self.stock += quantity
+
+
+def money(amount):
+    return f"Rs {amount:,}"
+"""
+STOLEN = """
+class Item:
+    def put_back(self, n):
+        self.left += n
+
+    def take(self, n):
+        if not self.has(n):
+            raise ValueError("stock exhausted")
+        self.left -= n
+
+    def has(self, n):
+        return self.left >= n > 0
+
+
+def show(v):
+    return f"Rs {v:,}"
+"""
+
+
+def test_the_class_and_the_attributes_of_a_function_help_to_recognise_it():
+    assert matched(STOLEN, SHOP) == {
+        ".Item.put_back": ".Product.release",
+        ".Item.take": ".Product.reserve",
+        ".Item.has": ".Product.is_available",
+        ".show": ".money",
+    }

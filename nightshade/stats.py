@@ -9,9 +9,12 @@ exact whatever the coding style of the file under test.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from functools import lru_cache
+from itertools import combinations
+from typing import Any
 
 P_STRONG = 1e-3  # "detected"
 P_VERY_STRONG = 1e-6
@@ -40,67 +43,102 @@ def binom_pvalue(k: int, n: int) -> float:
 
 
 # --------------------------------------------------------------------------- #
-# order: how many neighbours stand in the key's order
+# order: how many functions can stay when the rest is moved into the key's order
 # --------------------------------------------------------------------------- #
-MAX_SEQUENCE = 200  # longer sequences are cut, which loses one pair per cut
-_EXACT_LIMIT = 400  # functions; beyond this a tight upper bound is used
+MAX_SEQUENCE = 200  # longer sequences are cut
+_EXACT_SEQUENCE = 40  # functions; beyond this a sequence gets a slightly cautious law
+_EXACT_TOTAL = 400  # functions in all sequences; beyond this Chernoff's bound is used
+
+
+def longest_run(ranks: Sequence[Any]) -> int:
+    """The most items that already stand in ascending order (not only neighbours)."""
+    ends: list[Any] = []  # ends[k]: the smallest item that ends a run of k + 1
+    for x in ranks:
+        at = bisect_left(ends, x)
+        ends[at : at + 1] = [x]
+    return len(ends)
 
 
 @lru_cache(maxsize=MAX_SEQUENCE + 1)
-def _eulerian(n: int) -> tuple[int, ...]:
-    """How many permutations of n items have 0, 1, ... n - 1 descents."""
-    row = [1]
-    for m in range(2, n + 1):
-        row = [
-            (d + 1) * (row[d] if d < m - 1 else 0) + (m - d) * (row[d - 1] if d else 0)
-            for d in range(m)
+def _run_law(n: int) -> tuple[int, ...]:
+    """How many of the n! orders of n items have a longest run of 0, 1, ... n.
+
+    By the Robinson-Schensted correspondence, that is a sum over the ways to
+    write n as a sum of rows, where the first row is as long as the run. Long
+    sequences have too many of those. They get a law with more long runs than the
+    true one: at most C(n, k) / k! of the orders have a run of k, because that is
+    how many such runs an order has on average.
+    """
+    total = math.factorial(n)
+    if n > _EXACT_SEQUENCE:
+        at_least = [
+            min(total, math.comb(n, k) * (total // math.factorial(k))) for k in range(n + 1)
         ]
-    return tuple(row)
+        return tuple(a - b for a, b in zip(at_least, [*at_least[1:], 0], strict=True))
+    counts = [0] * (n + 1)
+
+    def add(rows: list[int], left: int) -> None:
+        if left:
+            for row in range(min(left, rows[-1] if rows else left), 0, -1):
+                add([*rows, row], left - row)
+            return
+        feet = [row + len(rows) - 1 - i for i, row in enumerate(rows)]
+        tableaux = total * math.prod(a - b for a, b in combinations(feet, 2))
+        counts[rows[0] if rows else 0] += (tableaux // math.prod(map(math.factorial, feet))) ** 2
+
+    add([], n)
+    return tuple(counts)
+
+
+def expected_run(n: int) -> float:
+    """The longest run of a random order, on average. For display only."""
+    if n > _EXACT_SEQUENCE:  # known asymptotics, good to 0.1 here
+        return float(2 * n**0.5 - 1.7711 * n ** (1 / 6) + 0.55)
+    return sum(k * c for k, c in enumerate(_run_law(n))) / math.factorial(n)
 
 
 def order_pvalue(in_order: int, sizes: Sequence[int]) -> float:
-    """P(at least this many neighbours in order) for random orders of the given sizes.
+    """P(at least this many functions in order) for random orders of the given sizes.
 
-    Under a key that is not the marking key every order of a sequence is equally
-    likely, so descents follow the Eulerian numbers, whatever the code. Counting
-    descents rather than comparing all pairs forgives local damage: an inserted
-    or renamed function, or two regions run together, costs one descent at most.
+    ``in_order`` is the sum of the ``longest_run`` of every sequence. Under a key
+    that is not the marking key every order of a sequence is equally likely,
+    whatever the code. A function that was moved, renamed or added costs one.
     """
     sizes = [n for n in sizes if n > 1]
-    descents = sum(n - 1 for n in sizes) - in_order
-    if not sizes or in_order <= 0:
+    moved = sum(sizes) - in_order
+    if in_order <= len(sizes):
         return 1.0
-    if descents < 0:
+    if moved < 0:
         return 0.0
-    if sum(sizes) > _EXACT_LIMIT:
-        return _order_bound(descents, sizes)
-    poly, total = [1], 1
+    if sum(sizes) > _EXACT_TOTAL:
+        return _order_bound(moved, sizes)
+    poly, total = [1], 1  # poly[m]: orders in which m functions have to move
     for n in sizes:
-        row = _eulerian(n)
+        law = _run_law(n)[::-1]
         poly = [
-            sum(poly[i] * row[d - i] for i in range(max(0, d - n + 1), min(d + 1, len(poly))))
-            for d in range(min(descents + 1, len(poly) + n - 1))
+            sum(poly[i] * law[m - i] for i in range(max(0, m - n), min(m + 1, len(poly))))
+            for m in range(min(moved + 1, len(poly) + n))
         ]
         total *= math.factorial(n)
     return sum(poly) / total
 
 
 @lru_cache(maxsize=MAX_SEQUENCE + 1)
-def _descent_law(n: int) -> tuple[float, ...]:
+def _moved_law(n: int) -> tuple[float, ...]:
     total = math.factorial(n)
-    return tuple(c / total for c in _eulerian(n))
+    return tuple(c / total for c in reversed(_run_law(n)))
 
 
-def _order_bound(descents: int, sizes: Sequence[int]) -> float:
+def _order_bound(moved: int, sizes: Sequence[int]) -> float:
     """Chernoff's bound on the same probability: never too small, and quick."""
     groups = Counter(sizes)
 
     def log_bound(t: float) -> float:
         z = math.exp(-t)
-        out = t * descents
+        out = t * moved
         for n, times in groups.items():
             value = 0.0
-            for c in reversed(_descent_law(n)):
+            for c in reversed(_moved_law(n)):
                 value = value * z + c
             out += times * math.log(value)
         return out

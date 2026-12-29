@@ -120,7 +120,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
                 "file": str(f),
                 **{k: r[k] for k in ("n_sites", "n_set", "n_flipped")},
                 "n_moved": order["moved"],
-                "n_pairs": order["pairs"],
+                "n_movable": order["functions"],
             }
         )
         say(
@@ -129,7 +129,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
         )
 
     done = [r for r in rows if "error" not in r]
-    counted = ("n_sites", "n_set", "n_flipped", "n_moved", "n_pairs")
+    counted = ("n_sites", "n_set", "n_flipped", "n_moved", "n_movable")
     total = {k: sum(r[k] for r in done) for k in counted}
     if args.json:
         json.dump(
@@ -200,11 +200,11 @@ def _print_detection(r: dict[str, Any], verbose: bool) -> None:
     order, control = r["order"], r["control"]
     print(f"files      {len(files)}")
     print(f"sites      {_rate(r['k'], r['n'])}  p = {_fmt_p(r['site_p'])}")
-    print(f"order      {_rate(order['in_order'], order['pairs'])}  p = {_fmt_p(order['p'])}")
+    print(f"order      {_stand(order)}  p = {_fmt_p(order['p'])}")
     if len(files) > 1:
         best = min(files, key=lambda row: row["p"])
         print(f"best file  {_evidence(best)}  p = {_fmt_p(best['p'])}  {best['file']}")
-    if r["n"] or order["pairs"]:
+    if r["n"] or order["functions"]:
         print(
             f"control    {control['keys']} wrong keys: "
             f"{100 * control['frac_p05']:.1f}% reach p < 0.05 (chance: 5%)"
@@ -217,9 +217,16 @@ def _rate(k: int, n: int) -> str:
     return f"{k}/{n} match ({100 * k / n:.1f}%, chance: 50%)" if n else "nothing to compare"
 
 
+def _stand(order: dict[str, Any]) -> str:
+    n = order["functions"]
+    if not n:
+        return "nothing to compare"
+    return f"{order['in_order']}/{n} functions in your key's order (chance: {order['chance']:g})"
+
+
 def _evidence(row: dict[str, Any]) -> str:
     order = row["order"]
-    return f"sites {row['k']}/{row['n']}, order {order['in_order']}/{order['pairs']}"
+    return f"sites {row['k']}/{row['n']}, order {order['in_order']}/{order['functions']}"
 
 
 def _derive(key: str, recipient: str) -> str:

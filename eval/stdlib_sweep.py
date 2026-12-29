@@ -42,7 +42,7 @@ def modules(limit):
 
 def cell(r):
     order = r["order"]
-    return f"{r['k']:3d}/{r['n']:<3d} {order['in_order']:3d}/{order['pairs']:<3d} {r['p']:7.1e}"
+    return f"{r['k']:3d}/{r['n']:<3d} {order['in_order']:3d}/{order['functions']:<3d} {r['p']:7.1e}"
 
 
 def sweep(files):
@@ -67,9 +67,9 @@ def sweep(files):
         total["functions moved"] += r["order"]["moved"]
         total["not equivalent"] += not r["equivalent"]
         total["sites after reformat"] += after["k"]
-        total["pairs"] += r["order"]["pairs"]
-        total["pairs in order after reformat"] += after["order"]["in_order"]
-        enough = r["order"]["pairs"] and after["detected"]
+        total["functions to order"] += r["order"]["functions"]
+        total["in order after reformat"] += after["order"]["in_order"]
+        enough = r["order"]["functions"] and after["detected"]
         total["detected after reformat"] += enough
         total["... then renamed"] += enough and by_name["detected"]
         total["... then renamed, with original"] += enough and known["detected"]

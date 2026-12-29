@@ -29,11 +29,10 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from itertools import pairwise
 from typing import Any
 
 from .core import Bindings, _Canon, _is_not, _s8_kind
-from .stats import MAX_SEQUENCE
+from .stats import MAX_SEQUENCE, longest_run
 from .text import Edit, Text, splice
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
@@ -330,8 +329,9 @@ def pieces(ids: Sequence[str]) -> list[list[str]]:
 
 
 def count_in_order(key: bytes, seqs: Iterable[Sequence[str]]) -> int:
-    """How many neighbours stand in the order the key asks for."""
-    return sum(a < b for seq in seqs for a, b in pairwise([rank(key, fid) for fid in seq]))
+    """How many functions can stay where they are if the others are moved until all
+    of them stand in the order the key asks for."""
+    return sum(longest_run([rank(key, fid) for fid in seq]) for seq in seqs)
 
 
 def distinct(files: Iterable[Sequence[Sequence[str]]]) -> list[list[str]]:

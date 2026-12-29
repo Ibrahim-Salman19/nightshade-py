@@ -8,10 +8,17 @@ import random
 
 import pytest
 
-from nightshade import detect, detect_many, embed, equivalent
+from nightshade import detect, detect_many, embed, equivalent, stats
 from nightshade.attacks import sort_functions
 from nightshade.order import distinct, fixed_name, rank, sequences
-from nightshade.stats import MAX_SEQUENCE, _order_bound, fisher, order_pvalue
+from nightshade.stats import (
+    MAX_SEQUENCE,
+    _order_bound,
+    expected_run,
+    fisher,
+    longest_run,
+    order_pvalue,
+)
 from nightshade.text import Text
 
 KEYS = [f"key-{i}" for i in range(40)]
@@ -42,13 +49,13 @@ PLAIN = "".join(f"def f{i}():\n    return {i}\n\n\n" for i in range(8))
 def test_order_follows_the_key_and_is_detected():
     r = embed(PLAIN, "k")
     assert r["equivalent"]
-    assert r["order"]["pairs"] == r["order"]["in_order"] == 7
+    assert r["order"]["functions"] == r["order"]["in_order"] == 8
     assert r["order"]["p"] == pytest.approx(1 / math.factorial(8))
     order = [f"order||{n}" for n in names(r["marked"])[0]]
     assert order == sorted(order, key=lambda fid: rank(b"k", fid))
     d = detect(r["marked"], "k")
     assert d["n"] == 0
-    assert d["order"]["in_order"] == 7
+    assert d["order"]["in_order"] == 8
     assert d["detected"]
     assert not detect(r["marked"], "other")["detected"]
 
@@ -250,23 +257,66 @@ def test_order_p_value_matches_brute_force(sizes):
     for size in sizes:
         law = [0] * size
         for perm in itertools.permutations(range(size)):
-            law[sum(a < b for a, b in itertools.pairwise(perm))] += 1
+            law[longest_run(perm) - 1] += 1
         counts = [
             sum(counts[i] * law[t - i] for i in range(len(counts)) if 0 <= t - i < size)
             for t in range(len(counts) + size - 1)
         ]
     total = sum(counts)
     for t in range(len(counts)):
-        assert order_pvalue(t, sizes) == pytest.approx(sum(counts[t:]) / total)
+        got = order_pvalue(t + len(sizes), sizes)  # every sequence has a run of one
+        assert got == pytest.approx(sum(counts[t:]) / total)
 
 
-def test_the_bound_for_large_trees_never_overstates_the_evidence():
+def test_longest_run():
+    def by_hand(ranks):
+        return max(
+            len(c)
+            for r in range(len(ranks) + 1)
+            for c in itertools.combinations(ranks, r)
+            if list(c) == sorted(c)
+        )
+
+    assert longest_run([]) == 0
+    for perm in itertools.permutations(range(6)):
+        assert longest_run(perm) == by_hand(perm)
+
+
+def test_one_moved_function_costs_one():
+    in_place = list(range(12))
+    for a, b in itertools.permutations(range(12), 2):
+        ranks = in_place[:a] + in_place[a + 1 :]
+        ranks.insert(b, a)
+        assert longest_run(ranks) == 11
+    assert order_pvalue(12, [12]) == pytest.approx(1 / math.factorial(12))
+    assert order_pvalue(11, [12]) == pytest.approx((11**2 + 1) / math.factorial(12))
+
+
+def test_long_sequences_and_large_trees_never_overstate_the_evidence():
+    exact = stats._run_law(30)
+    stats._run_law.cache_clear()
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(stats, "_EXACT_SEQUENCE", 0)
+            cautious = stats._run_law(30)
+    finally:
+        stats._run_law.cache_clear()
+    assert sum(exact) == sum(cautious) == math.factorial(30)
+    assert min(cautious) >= 0
+    for k in range(31):
+        assert sum(exact[k:]) <= sum(cautious[k:])
     sizes = [20] * 15
-    for t in range(140, 285, 15):
-        exact, bound = order_pvalue(t, sizes), _order_bound(285 - t, sizes)
-        assert exact <= bound <= 1.0
-    assert order_pvalue(29_000, [30] * 1000) < 1e-300 or order_pvalue(29_000, [30] * 1000) == 0
-    assert order_pvalue(14_500, [30] * 1000) > 0.1
+    for t in range(110, 301, 10):
+        assert order_pvalue(t, sizes) <= _order_bound(300 - t, sizes) <= 1.0
+    assert order_pvalue(29_000, [30] * 1000) == pytest.approx(0, abs=1e-300)
+    assert order_pvalue(8_500, [30] * 1000) > 0.01
+
+
+def test_the_expected_run_is_about_right():
+    rng = random.Random(1)
+    for n in (2, 9, 40, 41, 200):
+        found = [longest_run(rng.sample(range(n), n)) for _ in range(2000)]
+        assert expected_run(n) == pytest.approx(sum(found) / 2000, abs=0.15)
 
 
 def test_fisher():
@@ -295,7 +345,7 @@ def test_a_long_run_of_functions_is_cut_into_parts():
 def test_shared_functions_count_once_in_a_tree():
     marked = embed(PLAIN, "k")["marked"]
     r = detect_many([(f"copy{i}.py", marked) for i in range(5)], "k")
-    assert r["order"]["pairs"] == 7
+    assert r["order"]["functions"] == 8
     assert distinct([[["a", "b", "c"]], [["b", "a", "d", "e"]]]) == [["b", "a", "d", "e"]]
 
 

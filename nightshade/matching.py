@@ -20,6 +20,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from zlib import crc32
 
 from .alignment import Layout, Shared, Survey
 from .core import Site
@@ -27,14 +28,21 @@ from .order import FunctionNode, distinct, find_regions, function_id, pieces
 from .text import TOO_DEEP, Text, describe_error, read
 
 MIN_SIMILARITY = 0.05  # cosine; below this two functions are simply different
-MARGIN = 1.2  # the best match must beat the runner-up by this factor
+MARGIN = 1.2  # a clear winner beats the runner-up by this factor
+_LEAST = 0.02  # leftovers are paired if they are at least this similar
 _ROUNDS = 6
-_COMMON = 300  # features in more functions than this are not used to find candidates
+_HOME = 2.0  # how much more a function counts that is in the expected class
+_UNKNOWN = 0.3  # weight of features that the original does not have
+_SAME_WORD = 0.4  # how often a new word must stand where an old one was (Dice)
+_COMMON = 300  # features in more functions than this say too little and cost too much
 
 _WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 
 Profile = dict[str, float]
 Places = dict[str, list[int]]  # site positions, by the shape of the site
+
+# Kinds of features that change when something is renamed.
+_NAMES = ("attribute:", "identifier:")
 
 # Syntax that a rewrite is likely to keep.
 _TELLING = (
@@ -60,10 +68,17 @@ def _words(prefix: str, text: str) -> list[str]:
 
 
 def _features(fn: FunctionNode) -> Counter[str]:
-    """What a function is made of, leaving out layout and spelling."""
+    """What a function is made of, leaving out layout and spelling.
+
+    A mark must not change any of this. Otherwise functions that happen to be
+    spelled like the marked ones would be matched with them more often, which
+    would bias the test if a marked copy is used as the original.
+    """
     out: Counter[str] = Counter(_words("name", fn.name))
-    docs = set()
+    docs, empty = set(), set()
     for n in ast.walk(fn):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and not n.args + n.keywords:
+            empty.add(id(n.func))  # dict() may also be spelled {}
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body:
             first = n.body[0]
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
@@ -76,12 +91,13 @@ def _features(fn: FunctionNode) -> Counter[str]:
         elif isinstance(n, ast.Attribute):
             out[f"attribute:{n.attr}"] += 1
         elif isinstance(n, ast.Name):
-            out[f"identifier:{n.id}"] += 1
+            if id(n) not in empty or n.id not in ("dict", "list"):
+                out[f"identifier:{n.id}"] += 1
         elif isinstance(n, ast.arg):
             out[f"identifier:{n.arg}"] += 1
         elif isinstance(n, ast.keyword) and n.arg:
             out[f"keyword:{n.arg}"] += 1
-        elif isinstance(n, _TELLING):
+        elif isinstance(n, _TELLING) and not (isinstance(n, ast.Dict) and not n.keys):
             out[f"syntax:{type(n).__name__}"] += 1
     args = fn.args
     out[f"arguments:{len(args.posonlyargs) + len(args.args) + len(args.kwonlyargs)}"] += 1
@@ -159,14 +175,14 @@ class Original:
                 features.append(_features(fn))
             self._layouts.append(Layout(survey, found, reorder))
             self._outside.append(outside)
+        self._homes = [(known.file, known.path.rpartition(".")[0]) for known in self.functions]
         self._seen = Counter(f for fs in features for f in fs)
         self._profiles = [self._weigh(fs) for fs in features]
         self._norms = [_norm(profile) for profile in self._profiles]
-        self._index: defaultdict[str, list[int]] = defaultdict(list)
-        for i, profile in enumerate(self._profiles):
-            for f in profile:
-                if self._seen[f] <= _COMMON:
-                    self._index[f].append(i)
+        self._index: defaultdict[str, list[tuple[int, float]]] = defaultdict(list)
+        for i, (profile, norm) in enumerate(zip(self._profiles, self._norms, strict=True)):
+            for f, weight in profile.items():
+                self._index[f].append((i, weight / norm))
 
     @property
     def empty(self) -> bool:
@@ -181,45 +197,117 @@ class Original:
     def _weigh(self, features: Counter[str]) -> Profile:
         """Rare features say more about which function this is."""
         return {
-            f: (1 + math.log(times)) * math.log((len(self.functions) + 1) / (self._seen[f] + 0.5))
+            f: (1 + math.log(times))
+            * math.log((len(self.functions) + 1) / (self._seen[f] + 0.5))
+            * (1 if self._seen[f] else _UNKNOWN)
             for f, times in features.items()
+            if self._seen[f] <= _COMMON
         }
 
     def match_index(self, tree: ast.AST) -> dict[int, int]:
         """Which function here is which function of the original, by position.
 
-        A function that has been recognised helps to recognise the ones that call
-        it, so the search is repeated with the names found so far translated back.
+        What has been recognised helps to recognise the rest: the names it was
+        given, the words that took the place of others, and the class it is in.
+        So the search is repeated, each time from the beginning, until nothing
+        changes. In the end the functions left over are paired as well as possible.
         """
-        here = [(fn.name, _features(fn)) for fn in _functions(tree)]
+        functions, paths = _functions(tree), _paths(tree)
+        here = [_features(fn) for fn in functions]
+        homes = [paths[id(fn)].rpartition(".")[0] for fn in functions]
         found: dict[int, int] = {}  # position here -> position in the original
+        read_as: list[Counter[str]] = []
         for _ in range(_ROUNDS):
-            taken = set(found.values())
-            names = {here[r][0]: self.functions[i].name for r, i in found.items()}
-            rows: dict[int, dict[int, float]] = {}
-            columns: defaultdict[int, dict[int, float]] = defaultdict(dict)
-            for r, (_, features) in enumerate(here):
-                if r in found:
-                    continue
-                profile = self._weigh(_translate(features, names))
-                norm = _norm(profile)
-                near = {i for f in profile for i in self._index.get(f, ())} - taken
-                rows[r] = {
-                    i: _cosine(profile, self._profiles[i], norm * self._norms[i]) for i in near
-                }
-                for i, s in rows[r].items():
-                    columns[i][r] = s
-            fresh = {
-                r: best
-                for r, row in rows.items()
-                for best in [_clear_winner(row)]
-                if best is not None and _clear_winner(columns[best]) == r
-            }
-            if not fresh:
+            words = self._dictionary(functions, here, found)
+            before, read_as = read_as, [_translate(features, words) for features in here]
+            if not before:
+                alike = [self._compare(features) for features in read_as]
+            else:
+                for r, (old, new) in enumerate(zip(before, read_as, strict=True)):
+                    if old != new:
+                        alike[r] = self._compare(new)
+            rows = self._expect(alike, homes, found)
+            previous, found = found, _mutual(rows)
+            if found == previous:
                 break
-            found |= fresh
         self._same_path(tree, found)
+        self._leftovers(rows, [paths[id(fn)] for fn in functions], found)
         return dict(sorted(found.items()))
+
+    def _compare(self, features: Counter[str]) -> dict[int, float]:
+        """The functions of the original that resemble this one (cosine)."""
+        profile = self._weigh(features)
+        norm = _norm(profile)
+        out: defaultdict[int, float] = defaultdict(float)
+        for f in sorted(profile):  # always added up in the same order
+            for i, share in self._index.get(f, ()):
+                out[i] += share * profile[f] / norm
+        return out
+
+    def _expect(
+        self, alike: list[dict[int, float]], homes: list[str], found: dict[int, int]
+    ) -> list[dict[int, float]]:
+        """Raise the similarity to functions of the class that the others in the
+        same class come from."""
+        moves: defaultdict[str, Counter[tuple[int, str]]] = defaultdict(Counter)
+        for r, i in found.items():
+            moves[homes[r]][self._homes[i]] += 1
+        rows = []
+        for row, home in zip(alike, homes, strict=True):
+            moved = moves[home]
+            factor = {origin: 1 + _HOME * n / moved.total() for origin, n in moved.items()}
+            rows.append({i: s * factor.get(self._homes[i], 1) for i, s in row.items()})
+        return rows
+
+    def _dictionary(
+        self, functions: list[FunctionNode], here: list[Counter[str]], found: dict[int, int]
+    ) -> dict[str, str]:
+        """Features here that stand for others in the original, because a rewrite
+        renamed them: known from the functions recognised so far, or learned from
+        words that keep turning up in the place of the same old word."""
+        out: dict[str, str] = {}
+        together: defaultdict[str, Counter[str]] = defaultdict(Counter)
+        ours: Counter[str] = Counter()
+        theirs: Counter[str] = Counter()
+        for r, i in found.items():
+            for kind in _NAMES:
+                out[kind + functions[r].name] = kind + self.functions[i].name
+            new = [f for f in here[r] if f.startswith(_NAMES) and f not in self._seen]
+            old = [f for f in self._profiles[i] if f.startswith(_NAMES) and f not in here[r]]
+            ours.update(new)
+            theirs.update(old)
+            for f in new:
+                kind = f.partition(":")[0]
+                together[f].update(g for g in old if g.partition(":")[0] == kind)
+        for f, others in together.items():
+            fit = {g: 2 * n / (ours[f] + theirs[g]) for g, n in others.items() if n > 1}
+            if fit and f not in out:
+                best = min(fit, key=lambda g: (-fit[g], g))
+                if fit[best] >= _SAME_WORD:
+                    out[f] = best
+        return out
+
+    def _leftovers(
+        self, rows: list[dict[int, float]], paths: list[str], found: dict[int, int]
+    ) -> None:
+        """Pair what is left, best first.
+
+        A wrong pair costs the test about as much as a missing one, so it pays to
+        guess. Ties are broken by a hash of the names. Breaking them by position
+        would carry the order of the original over to unrelated code.
+        """
+        taken = set(found.values())
+        pairs = [
+            (-score, crc32(f"{paths[r]}|{self.functions[i].path}".encode()), r, i)
+            for r, row in enumerate(rows)
+            if r not in found
+            for i, score in row.items()
+            if score >= _LEAST and i not in taken
+        ]
+        for _, _, r, i in sorted(pairs):
+            if r not in found and i not in taken:
+                found[r] = i
+                taken.add(i)
 
     def _main_file(self, found: dict[int, int]) -> int | None:
         files = Counter(self.functions[i].file for i in found.values())
@@ -310,23 +398,29 @@ def _merge(into: Places, places: Places) -> None:
         into.setdefault(shape, []).extend(ns)
 
 
-def _translate(features: Counter[str], names: dict[str, str]) -> Counter[str]:
+def _translate(features: Counter[str], words: dict[str, str]) -> Counter[str]:
     out: Counter[str] = Counter()
     for f, times in features.items():
-        kind, _, name = f.partition(":")
-        if kind in ("identifier", "attribute") and name in names:
-            f = f"{kind}:{names[name]}"
-        out[f] += times
+        out[words.get(f, f)] += times
     return out
+
+
+def _mutual(rows: list[dict[int, float]]) -> dict[int, int]:
+    """Pairs in which each is the clear winner for the other."""
+    columns: defaultdict[int, dict[int, float]] = defaultdict(dict)
+    for r, row in enumerate(rows):
+        for i, score in row.items():
+            columns[i][r] = score
+    return {
+        r: best
+        for r, row in enumerate(rows)
+        for best in [_clear_winner(row)]
+        if best is not None and _clear_winner(columns[best]) == r
+    }
 
 
 def _norm(profile: Profile) -> float:
     return math.sqrt(sum(w * w for w in profile.values()))
-
-
-def _cosine(a: Profile, b: Profile, norm: float) -> float:
-    small, large = sorted((a, b), key=len)
-    return sum(w * large.get(f, 0.0) for f, w in small.items()) / norm if norm else 0.0
 
 
 def _clear_winner(scores: dict[int, float]) -> int | None:

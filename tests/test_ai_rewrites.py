@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+from nightshade import detect
+
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ai_rewrite", ROOT / "eval" / "ai_rewrite.py")
 ai_rewrite = importlib.util.module_from_spec(spec)
@@ -41,9 +43,10 @@ def test_the_readme_reports_what_the_detector_finds():
 def test_other_keys_stay_at_chance():
     ps = []
     for r in RESULTS:
-        code = (ai_rewrite.OUT / r["file"]).read_text(encoding="utf-8")
-        source = ai_rewrite.PROGRAMS[r["program"]].read_text(encoding="utf-8")
-        original = ai_rewrite.Original([("original.py", source)])
+        if r["files"] > 1:
+            continue
+        code = r["path"].read_text(encoding="utf-8")
+        original = ai_rewrite.original_of(r["program"])
         for i in range(40):
-            ps.append(ai_rewrite.detect(code, f"unrelated-{i}", False, original)["p"])
+            ps.append(detect(code, f"unrelated-{i}", False, original)["p"])
     assert sum(p < 0.05 for p in ps) / len(ps) < 0.08
