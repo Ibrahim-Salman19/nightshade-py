@@ -61,7 +61,7 @@ def test_unmarked_code_stays_at_chance(path):
     for compare_with in (source, embed(source, KEY)["marked"]):
         found = read_files([("a.py", rename(source))], Original([("a.py", compare_with)]))
         assert found.pooled.functions >= 10
-        ps = [order_report(k.encode(), found.pooled.order)["p"] for k in keys]
+        ps = [order_report(k.encode(), found.pooled.order, found.pooled.count)["p"] for k in keys]
         assert sum(p < 0.05 for p in ps) <= 300  # at most 250 expected, deviation 15
         assert sum(p < 0.001 for p in ps) <= 13  # at most 5 expected
 

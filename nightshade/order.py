@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .core import Bindings, _Canon, _is_not, _s8_kind
-from .stats import MAX_SEQUENCE, longest_run
+from .stats import MAX_SEQUENCE, Count
 from .text import Edit, Text, splice
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
@@ -328,10 +328,9 @@ def pieces(ids: Sequence[str]) -> list[list[str]]:
     return [p for p in parts if len(p) > 1]
 
 
-def count_in_order(key: bytes, seqs: Iterable[Sequence[str]]) -> int:
-    """How many functions can stay where they are if the others are moved until all
-    of them stand in the order the key asks for."""
-    return sum(longest_run([rank(key, fid) for fid in seq]) for seq in seqs)
+def count_in_order(key: bytes, seqs: Iterable[Sequence[str]], count: Count) -> int:
+    """How many functions stand in the order the key asks for."""
+    return sum(count.of([rank(key, fid) for fid in seq]) for seq in seqs)
 
 
 def distinct(files: Iterable[Sequence[Sequence[str]]]) -> list[list[str]]:

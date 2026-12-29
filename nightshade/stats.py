@@ -11,9 +11,10 @@ from __future__ import annotations
 import math
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from functools import lru_cache
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Any
 
 P_STRONG = 1e-3  # "detected"
@@ -43,11 +44,29 @@ def binom_pvalue(k: int, n: int) -> float:
 
 
 # --------------------------------------------------------------------------- #
-# order: how many functions can stay when the rest is moved into the key's order
+# order: how many functions stand in the key's order
 # --------------------------------------------------------------------------- #
 MAX_SEQUENCE = 200  # longer sequences are cut
 _EXACT_SEQUENCE = 40  # functions; beyond this a sequence gets a slightly cautious law
 _EXACT_TOTAL = 400  # functions in all sequences; beyond this Chernoff's bound is used
+
+
+def followers(ranks: Sequence[Any]) -> int:
+    """Items that stand after a smaller neighbour. The first one counts too."""
+    return min(1, len(ranks)) + sum(a < b for a, b in pairwise(ranks))
+
+
+@lru_cache(maxsize=MAX_SEQUENCE + 1)
+def _follower_law(n: int) -> tuple[int, ...]:
+    """How many of the n! orders of n items have 0, 1, ... n followers.
+
+    These are the Eulerian numbers.
+    """
+    row = [0, 1]
+    for m in range(2, n + 1):
+        row.append(0)
+        row = [0, *(k * row[k] + (m - k + 1) * row[k - 1] for k in range(1, m + 1))]
+    return tuple(row)
 
 
 def longest_run(ranks: Sequence[Any]) -> int:
@@ -97,12 +116,32 @@ def expected_run(n: int) -> float:
     return sum(k * c for k, c in enumerate(_run_law(n))) / math.factorial(n)
 
 
-def order_pvalue(in_order: int, sizes: Sequence[int]) -> float:
+@dataclass(frozen=True)
+class Count:
+    """A way to count the functions of a sequence that stand in the key's order.
+
+    ``law(n)`` says how many of the n! orders have a count of 0, 1, ... n.
+    """
+
+    of: Callable[[Sequence[Any]], int]
+    law: Callable[[int], tuple[int, ...]]
+    expected: Callable[[int], float]
+
+
+# Without the original, two groups that were sorted separately can look like one,
+# for example when the comment between them is gone. That costs this count one.
+NEIGHBOURS = Count(followers, _follower_law, lambda n: (n + 1) / 2)
+# With the original the groups are known. What remains are functions that were
+# moved, added or taken for others. Each of them costs this count one, not two.
+LONGEST_RUN = Count(longest_run, _run_law, expected_run)
+
+
+def order_pvalue(in_order: int, sizes: Sequence[int], count: Count) -> float:
     """P(at least this many functions in order) for random orders of the given sizes.
 
-    ``in_order`` is the sum of the ``longest_run`` of every sequence. Under a key
-    that is not the marking key every order of a sequence is equally likely,
-    whatever the code. A function that was moved, renamed or added costs one.
+    ``in_order`` is the sum of the counts of every sequence. Under a key that is
+    not the marking key every order of a sequence is equally likely, whatever the
+    code.
     """
     sizes = [n for n in sizes if n > 1]
     moved = sum(sizes) - in_order
@@ -111,10 +150,10 @@ def order_pvalue(in_order: int, sizes: Sequence[int]) -> float:
     if moved < 0:
         return 0.0
     if sum(sizes) > _EXACT_TOTAL:
-        return _order_bound(moved, sizes)
-    poly, total = [1], 1  # poly[m]: orders in which m functions have to move
+        return _order_bound(moved, sizes, count)
+    poly, total = [1], 1  # poly[m]: orders in which m functions are not in order
     for n in sizes:
-        law = _run_law(n)[::-1]
+        law = count.law(n)[::-1]
         poly = [
             sum(poly[i] * law[m - i] for i in range(max(0, m - n), min(m + 1, len(poly))))
             for m in range(min(moved + 1, len(poly) + n))
@@ -123,22 +162,19 @@ def order_pvalue(in_order: int, sizes: Sequence[int]) -> float:
     return sum(poly) / total
 
 
-@lru_cache(maxsize=MAX_SEQUENCE + 1)
-def _moved_law(n: int) -> tuple[float, ...]:
-    total = math.factorial(n)
-    return tuple(c / total for c in reversed(_run_law(n)))
-
-
-def _order_bound(moved: int, sizes: Sequence[int]) -> float:
+def _order_bound(moved: int, sizes: Sequence[int], count: Count) -> float:
     """Chernoff's bound on the same probability: never too small, and quick."""
-    groups = Counter(sizes)
+    groups = [
+        ([c / math.factorial(n) for c in count.law(n)], times)
+        for n, times in Counter(sizes).items()
+    ]
 
     def log_bound(t: float) -> float:
         z = math.exp(-t)
         out = t * moved
-        for n, times in groups.items():
+        for law, times in groups:
             value = 0.0
-            for c in reversed(_moved_law(n)):
+            for c in law:
                 value = value * z + c
             out += times * math.log(value)
         return out

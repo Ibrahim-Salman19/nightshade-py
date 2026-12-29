@@ -19,12 +19,14 @@ from .keys import key_bytes, recipient_key
 from .matching import Original
 from .order import count_in_order, distinct, sequences
 from .stats import (
+    LONGEST_RUN,
+    NEIGHBOURS,
     P_WEAK,
+    Count,
     Evidence,
     binom_pvalue,
     combine,
     detected,
-    expected_run,
     fisher,
     majority_votes,
     order_pvalue,
@@ -60,10 +62,16 @@ class Findings:
         """Functions whose order can be compared."""
         return sum(len(seq) for seq in self.order)
 
+    @property
+    def count(self) -> Count:
+        """How to count those that stand in the key's order. The key has no say."""
+        return NEIGHBOURS if self.shared is None else LONGEST_RUN
+
     def best_p(self, n: int) -> float:
         """The p-value of code with ``n`` sites that agrees with the key everywhere."""
         sizes = [len(seq) for seq in self.order]
-        return _both(binom_pvalue(n, n), order_pvalue(self.functions, sizes), n, self.functions)
+        order_p = order_pvalue(self.functions, sizes, self.count)
+        return _both(binom_pvalue(n, n), order_p, n, self.functions)
 
 
 @dataclass(frozen=True)
@@ -115,14 +123,16 @@ def site_row(s: Site) -> dict[str, Any]:
     return {"line": s.line, "kind": s.kind, "kind_name": KIND_NAMES[s.kind]}
 
 
-def order_report(key: bytes, order: Sequence[Sequence[str]]) -> dict[str, Any]:
+def order_report(
+    key: bytes, order: Sequence[Sequence[str]], count: Count = NEIGHBOURS
+) -> dict[str, Any]:
     sizes = [len(seq) for seq in order]
-    in_order = count_in_order(key, order)
+    in_order = count_in_order(key, order, count)
     return {
         "functions": sum(sizes),
-        "chance": round(sum(map(expected_run, sizes)), 1),
+        "chance": round(sum(map(count.expected, sizes)), 1),
         "in_order": in_order,
-        "p": order_pvalue(in_order, sizes),
+        "p": order_pvalue(in_order, sizes, count),
     }
 
 
@@ -136,7 +146,7 @@ def _both(site_p: float, order_p: float, n: int, functions: int) -> float:
 def _score(key: bytes, found: Findings) -> dict[str, Any]:
     votes = found.votes(key)
     n, k = len(votes), sum(key_bit(key, sid) == bit for sid, bit in votes)
-    order = order_report(key, found.order)
+    order = order_report(key, found.order, found.count)
     site_p = binom_pvalue(k, n)
     p = _both(site_p, order["p"], n, order["functions"])
     return {"n": n, "k": k, "site_p": site_p, "order": order, "p": p}
@@ -263,13 +273,13 @@ def wrong_key_control(found: Findings, key: str, real_p: float) -> dict[str, Any
     n_keys = max(100, min(1000, 200_000 // max(n + functions, 1)))
     base = hashlib.sha256(key_bytes(key)).hexdigest()[:16]
     site_p = lru_cache(maxsize=None)(binom_pvalue)
-    order_p = lru_cache(maxsize=None)(lambda k: order_pvalue(k, sizes))
+    order_p = lru_cache(maxsize=None)(lambda k: order_pvalue(k, sizes, found.count))
     scores = []
     for i in range(n_keys):
         kb = f"control:{i}:{base}".encode()
         votes = found.votes(kb)
         k = sum(key_bit(kb, sid) == bit for sid, bit in votes)
-        in_order = count_in_order(kb, found.order)
+        in_order = count_in_order(kb, found.order, found.count)
         p = _both(site_p(k, len(votes)), order_p(in_order), len(votes), functions)
         scores.append((p, k, in_order))
     ps, ks, orders = (sorted(column) for column in zip(*scores, strict=True))

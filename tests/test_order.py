@@ -8,11 +8,13 @@ import random
 
 import pytest
 
-from nightshade import detect, detect_many, embed, equivalent, stats
+from nightshade import Original, detect, detect_many, embed, equivalent, stats
 from nightshade.attacks import sort_functions
 from nightshade.order import distinct, fixed_name, rank, sequences
 from nightshade.stats import (
+    LONGEST_RUN,
     MAX_SEQUENCE,
+    NEIGHBOURS,
     _order_bound,
     expected_run,
     fisher,
@@ -251,20 +253,21 @@ def test_line_ends_are_kept(newline, tail):
 # --------------------------------------------------------------------------- #
 # statistics
 # --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("count", [NEIGHBOURS, LONGEST_RUN], ids=["neighbours", "run"])
 @pytest.mark.parametrize("sizes", [[2], [5], [3, 4], [2, 2, 5]])
-def test_order_p_value_matches_brute_force(sizes):
+def test_order_p_value_matches_brute_force(sizes, count):
     counts = [1]
     for size in sizes:
         law = [0] * size
         for perm in itertools.permutations(range(size)):
-            law[longest_run(perm) - 1] += 1
+            law[count.of(perm) - 1] += 1
         counts = [
             sum(counts[i] * law[t - i] for i in range(len(counts)) if 0 <= t - i < size)
             for t in range(len(counts) + size - 1)
         ]
     total = sum(counts)
     for t in range(len(counts)):
-        got = order_pvalue(t + len(sizes), sizes)  # every sequence has a run of one
+        got = order_pvalue(t + len(sizes), sizes, count)  # a sequence counts at least one
         assert got == pytest.approx(sum(counts[t:]) / total)
 
 
@@ -288,8 +291,26 @@ def test_one_moved_function_costs_one():
         ranks = in_place[:a] + in_place[a + 1 :]
         ranks.insert(b, a)
         assert longest_run(ranks) == 11
-    assert order_pvalue(12, [12]) == pytest.approx(1 / math.factorial(12))
-    assert order_pvalue(11, [12]) == pytest.approx((11**2 + 1) / math.factorial(12))
+    assert order_pvalue(12, [12], LONGEST_RUN) == pytest.approx(1 / math.factorial(12))
+    assert order_pvalue(11, [12], LONGEST_RUN) == pytest.approx((11**2 + 1) / math.factorial(12))
+
+
+def test_groups_that_run_together_cost_one():
+    # The comment keeps two groups apart, and each is sorted on its own. A copy
+    # without comments shows one long group.
+    source = "".join(
+        f"def f{i}():\n    return {i}\n\n\n" + ("# more\n\n\n" if i == 9 else "") for i in range(20)
+    )
+    tree = ast.parse(source)
+    assert [len(s) for s in sequences(tree, Text(source, tree))] == [10, 10]
+    original = Original([("a.py", source)])
+    for key in KEYS[:10]:
+        bare = ast.unparse(ast.parse(embed(source, key)["marked"]))
+        by_name, compared = detect(bare, key), detect(bare, key, original=original)
+        assert by_name["order"]["in_order"] >= 19
+        assert compared["order"]["in_order"] == by_name["order"]["functions"] == 20
+        assert by_name["detected"]
+        assert compared["detected"]
 
 
 def test_long_sequences_and_large_trees_never_overstate_the_evidence():
@@ -307,9 +328,12 @@ def test_long_sequences_and_large_trees_never_overstate_the_evidence():
         assert sum(exact[k:]) <= sum(cautious[k:])
     sizes = [20] * 15
     for t in range(110, 301, 10):
-        assert order_pvalue(t, sizes) <= _order_bound(300 - t, sizes) <= 1.0
-    assert order_pvalue(29_000, [30] * 1000) == pytest.approx(0, abs=1e-300)
-    assert order_pvalue(8_500, [30] * 1000) > 0.01
+        for count in (NEIGHBOURS, LONGEST_RUN):
+            exact_p = order_pvalue(t, sizes, count)
+            assert exact_p <= _order_bound(300 - t, sizes, count) <= 1.0
+    for count, chance in ((NEIGHBOURS, 15_500), (LONGEST_RUN, 8_500)):
+        assert order_pvalue(29_000, [30] * 1000, count) == pytest.approx(0, abs=1e-300)
+        assert order_pvalue(chance, [30] * 1000, count) > 0.01
 
 
 def test_the_expected_run_is_about_right():
