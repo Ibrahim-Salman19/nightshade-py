@@ -1,7 +1,6 @@
 import io
 import json
 import os
-import stat
 import subprocess
 import sys
 
@@ -76,11 +75,12 @@ def test_embed_to_directory_then_detect(tree, tmp_path, capsys):
 def test_embed_in_place_keeps_mode_and_links(tree, capsys):
     script = tree / "pkg" / "demo.py"
     script.chmod(0o755)
+    mode = script.stat().st_mode  # Windows only knows read-only or not
     link = tree / "link.py"
     link.symlink_to(script)
     assert main(["embed", str(link)]) == 0
     assert link.is_symlink()
-    assert stat.S_IMODE(script.stat().st_mode) == 0o755
+    assert script.stat().st_mode == mode
     assert detect(script.read_text(encoding="utf-8"), KEY)["detected"]
     assert not [p for p in tree.rglob("*") if p.name.startswith(".nightshade-")]
 

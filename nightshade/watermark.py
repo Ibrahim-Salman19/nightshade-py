@@ -312,7 +312,7 @@ class _Marker:
         self.skip: set[str] = set()
 
     def out_of_time(self) -> bool:
-        return self.deadline is not None and time.monotonic() > self.deadline
+        return self.deadline is not None and time.monotonic() >= self.deadline
 
     def run(self) -> None:
         """Set every site that can be set."""
@@ -499,7 +499,7 @@ def embed(
     marked so far. Every accepted edit is already verified, so the partial
     result is still equivalent.
     """
-    deadline = time.monotonic() + time_budget if time_budget else None
+    deadline = None if time_budget is None else time.monotonic() + time_budget
     kb = marking_key_bytes(key)
     original, original_tree = read(code)
     try:

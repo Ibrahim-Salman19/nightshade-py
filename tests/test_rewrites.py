@@ -248,7 +248,7 @@ def test_key_whose_commitment_is_the_hmac_key_is_refused():
 
 def test_time_budget_returns_a_valid_partial_result():
     src = "".join(f"def f{i}(a):\n    x = []\n    return\n\n" for i in range(300))
-    r = embed(src, "k", time_budget=1e-9)
+    r = embed(src, "k", time_budget=0)
     assert r["equivalent"]
     assert r["marked"] == src
     assert r["n_flipped"] == 0
