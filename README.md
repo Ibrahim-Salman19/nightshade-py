@@ -17,7 +17,7 @@ The fingerprint sits in two places: in small choices between two spellings of th
 
 - Copied code usually loses its comments and license header first. This fingerprint is in the program's structure, so deleting comments, reformatting or renaming does not remove it.
 - It gives a number instead of an opinion: a p-value, checked against 1,000 wrong keys on the same code.
-- Marking keeps behaviour: with 532 modules of the CPython standard library marked and 8,045 functions moved, CPython's own suite of 40,046 tests shows no difference that marking causes.
+- Marking keeps behaviour: with 532 modules of the CPython standard library marked and 7,532 functions moved, CPython's own suite of 40,046 tests shows no difference that marking causes.
 - It reports its own weakness: an attacker who knows the scheme can still erase the mark, and [Honest limits](#honest-limits-and-related-work) says how.
 
 ## How it works
@@ -40,6 +40,7 @@ The key also sets the **order of neighbouring functions**. Where two or more fun
 2. **Choose bits with your key.** `bit = HMAC-SHA256(key, site_id)[0] & 1`. Without the key, the bits look like coin flips.
 3. **Edit text, not trees.** Each flip edits the original text, so comments, formatting, encoding and line endings stay. After every batch of edits the file is parsed again and its **canonical AST is compared with the original's**, and the result must still compile. Any edit that fails is rolled back.
 4. **Leave alone what is not free to change.** A site is skipped if a rewrite would break the program or its tooling: `list` or `dict` rebound by the module, a bare `return` in an async generator, `Callable[[], int]` and other type expressions, stub bodies and `return None` in functions annotated to return a value. Skipped sites are not scored either.
+   mypy gives a name the type of its first assignment in the text. In files with type annotations, an `if`/`else` therefore stays as it is if a swap would change which assignment is the first, and so do methods that share an attribute which neither the class body nor `__init__` sets.
    Functions stay where they are if a decorator, a default value or an annotation could run code that sees the others, if one uses another by name in its signature, if a comment heads the group, or if a tool reads their order, as pytest does with `test_*`.
 5. **Detect.** Count the sites whose bit matches the key: `k` out of `n`. Unmarked code matches each site with probability ½ whatever its style, because the key's bits are independent of it. So `p = P(Binomial(n, ½) ≥ k)`. For the order, count the functions that stand after their neighbour as the key says (the Eulerian numbers give the chance of each count). With your original at hand, count the longest run of functions that still stand in the key's order, so one that was moved costs one (the hook length formula gives the chance). Which of the two is used does not depend on the key. Fisher's method combines the two p-values.
 6. **Pool a directory correctly.** The same site id occurs in many files (every file has a "first bare `return`") and always gets the same key bit, so repeated ids are not independent evidence. A directory scan counts one majority vote per distinct id. It also tests the best single file, so one copied file in a large project is found, and corrects the p-value for the number of files tried.
@@ -61,14 +62,14 @@ Each recipient's key is derived from yours, so there is still one secret to keep
 
 ## Results (measured, reproducible)
 
-- **Behaviour, CPython standard library.** 532 modules of the CPython 3.12.13 library were marked (all but the tests, `idlelib`, `lib2to3` and `turtledemo`; 10,856 sites; 8,045 of 14,156 functions moved), and CPython's own regression suite was run on the plain and the marked copy (`eval/cpython_regression.sh` repeats this). **40,045 of 40,046 tests had the same outcome.** The one that differed, `test_ssl`'s `test_wrong_cert_tls13`, failed on the *plain* copy. It is a timing race that fails now and then on both under load. Another 37 of the 492 test files fail on both copies, mostly because this build of CPython comes without the `_testcapi` module.
+- **Behaviour, CPython standard library.** 532 modules of the CPython 3.12.13 library were marked (all but the tests, `idlelib`, `lib2to3` and `turtledemo`; 10,739 sites; 7,532 of 14,156 functions moved), and CPython's own regression suite was run on the plain and the marked copy (`eval/cpython_regression.sh` repeats this). **40,044 of 40,046 tests had the same outcome**, and none failed on only one copy. The two that differed, both named `test_closerange`, were skipped on the marked copy because the test process had no free run of file descriptors. That happens at random: when repeated, they are skipped now and then on the plain copy too. 37 of the 492 test files fail on both copies, mostly because this build of CPython comes without the `_testcapi` module.
 - **Behaviour, random programs.** `tests/test_fuzz.py` generates programs from the constructs being rewritten, runs the original and the marked copy, and compares everything they do. The CI run covers 400 programs on each Python version.
-- **Typed code.** Marked copies of this package pass `mypy --strict` and the package's own tests. CI repeats this with a new key on every run.
-- **stdlib sweep** (`python3 eval/stdlib_sweep.py 80`, log in `eval/results_stdlib.txt`). Across **80 CPython modules (3,063 sites, 1,787 functions moved)**:
+- **Typed code.** Marked copies of this package pass `mypy --strict` and the package's own tests. CI repeats this with a new key on every run. mypy was also run on eight typed packages (black, click, mypy itself, packaging, pathspec, platformdirs, pluggy and pytest's `_pytest`), each marked with five keys (`python3 eval/type_check.py`). In the 40 marked copies together it reports **one new error**, in mypy's own tests. Leaving out swapped branches that would change a type costs about 7% of the sites there.
+- **stdlib sweep** (`python3 eval/stdlib_sweep.py 80`, log in `eval/results_stdlib.txt`). Across **80 CPython modules (3,037 sites, 1,735 functions moved)**:
   - 0 crashes and 0 equivalence failures;
-  - 2,933 sites set (95.8%), and every one survived a full `ast.unparse` reformat;
+  - 2,907 sites set (95.7%), and every one survived a full `ast.unparse` reformat;
   - the mark is found in all 64 modules that have functions to order and enough code. After every identifier is renamed, it is still found in 48 of them, and in **all 64 with `--original`**. If the functions are then sorted by name as well, 50 remain with `--original`;
-  - unmarked files under 2,000 unrelated keys: 0.03% of single-file tests and none of the whole-directory tests reach p < 0.001 (the limit is 0.1%). It stays that way when a marked copy is given as the original. Counting repeated ids as independent, as the first version did, gave 8.3%.
+  - unmarked files under 2,000 unrelated keys: 0.03% of single-file tests and one of the 2,000 whole-directory tests reach p < 0.001 (the limit is 0.1%). With a marked copy as the original, 0.03% and none do. Counting repeated ids as independent, as the first version did, gave 8%.
 - **Real formatters** (marked `demo.py`, `shlex.py` and `csv.py`; 72 distinct sites, 34 functions to order):
 
   | After | Sites matched | Functions in order | p |
@@ -77,11 +78,11 @@ Each recipient's key is derived from yours, so there is still one secret to keep
   | marking only | 69/72 | 34/34 | 8.4e-31 |
   | `black` or `ruff format` | 69/72 | 34/34 | 8.4e-31 |
   | `ruff check --fix --unsafe-fixes` | 61/72 | 34/34 | 3.8e-23 |
-  | the same with `--select ALL` | 53/87 | 34/34 | 9.0e-16 |
+  | the same with `--select ALL` | 49/83 | 34/34 | 2.1e-15 |
   | every identifier renamed | 69/72 | 19/35 | 9.6e-16 |
   | the same, with `--original` | 69/72 | 34/34 | 8.4e-31 |
 
-  `--select ALL` turns on every lint rule ruff has, including those that rewrite `dict()`, `return` and `else` after `return`. The sites alone would not pass there (p = 0.03). The order of the functions does.
+  `--select ALL` turns on every lint rule ruff has, including those that rewrite `dict()`, `return` and `else` after `return`. The sites alone would not pass there (p = 0.06). The order of the functions does.
 - **Demo app** (`samples/demo.py`, 31 sites, 14 functions to order): the marked program's output is byte-identical. Reformat and strip leave 30 sites and all functions in order (p = 2.1e-14). Rename does too when the original is given.
 - **Rewrites by language models** (`python3 eval/ai_rewrite.py score` repeats the scoring; the answers are in `eval/ai_rewrites/`). Two open models rewrote marked programs: three of 12 to 22 functions, and a project of five files with 83 functions that shares one key. *Refactor* is the prompt of the web app. *Disguise* tells the model to rename everything, restructure the code inside the functions and reword all text, so that nobody can tell where the program came from. Detected means p < 0.001:
 

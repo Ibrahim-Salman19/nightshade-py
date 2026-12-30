@@ -134,38 +134,51 @@ def _is_block(value: object) -> bool:
 # --------------------------------------------------------------------------- #
 # module facts
 # --------------------------------------------------------------------------- #
-def bound_names(tree: ast.AST) -> tuple[set[str], bool]:
-    """Every name bound anywhere in the module, plus a star-import flag."""
-    names: set[str] = set()
-    star = False
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
-            names.add(n.id)
-        elif isinstance(n, ast.arg):
-            names.add(n.arg)
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(n.name)
-        elif isinstance(n, (ast.Import, ast.ImportFrom)):
-            for a in n.names:
-                if a.name == "*":
-                    star = True
-                else:
-                    names.add((a.asname or a.name).split(".")[0])
-        elif isinstance(n, (ast.Global, ast.Nonlocal)):
-            names.update(n.names)
-        elif isinstance(n, (ast.ExceptHandler, *_NAMED_NODES)):
-            if name := getattr(n, "name", None):
-                names.add(name)
-        elif isinstance(n, ast.MatchMapping) and n.rest:
-            names.add(n.rest)
-    return names, star
+_TYPING = ("typing", "typing_extensions", "mypy_extensions")
 
 
 class Bindings:
-    """Which builtins a module leaves alone."""
+    """What the whole module says about names: which are bound anywhere in it, and
+    whether it is written for a type checker (it has annotations or imports the
+    tools to write types)."""
 
     def __init__(self, tree: ast.AST):
-        self.bound, self.star = bound_names(tree)
+        self.star = False  # a star import can bind anything
+        self.typed = False
+        self.bound: set[str] = set()
+        bind = self.bound.add
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Name):
+                if isinstance(n.ctx, (ast.Store, ast.Del)):
+                    bind(n.id)
+            elif isinstance(n, ast.arg):
+                bind(n.arg)
+                self.typed |= n.annotation is not None
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                bind(n.name)
+                self.typed |= n.returns is not None
+            elif isinstance(n, ast.ClassDef):
+                bind(n.name)
+            elif isinstance(n, ast.AnnAssign):
+                self.typed = True
+            elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                self._import(n)
+            elif isinstance(n, (ast.Global, ast.Nonlocal)):
+                self.bound.update(n.names)
+            elif isinstance(n, (ast.ExceptHandler, *_NAMED_NODES)):
+                if name := getattr(n, "name", None):
+                    bind(name)
+            elif isinstance(n, ast.MatchMapping) and n.rest:
+                bind(n.rest)
+
+    def _import(self, n: ast.Import | ast.ImportFrom) -> None:
+        modules = [n.module] if isinstance(n, ast.ImportFrom) else [a.name for a in n.names]
+        self.typed |= any(m in _TYPING for m in modules)
+        for a in n.names:
+            if a.name == "*":
+                self.star = True
+            else:
+                self.bound.add((a.asname or a.name).split(".")[0])
 
     def builtin_ok(self, name: str) -> bool:
         return not self.star and name not in self.bound
@@ -208,6 +221,132 @@ def _is_async_generator(fn: ast.AST) -> bool:
             return True
         if not isinstance(n, (*_FUNCTIONS, ast.Lambda, ast.ClassDef)):
             todo.extend(ast.iter_child_nodes(n))
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# which names get their type in which branch
+# --------------------------------------------------------------------------- #
+_SCOPES = (*_FUNCTIONS, ast.Lambda, ast.ClassDef)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def first_param(fn: ast.AST) -> str:
+    """The name a method gives to its own object, usually `self`."""
+    if not isinstance(fn, _FUNCTIONS):
+        return ""
+    params = [*fn.args.posonlyargs, *fn.args.args]
+    return params[0].arg if params else ""
+
+
+def _is_empty_container(value: ast.expr | None) -> bool:
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        return value.func.id in ("list", "dict", "set") and not (value.args or value.keywords)
+    if isinstance(value, ast.List):
+        return not value.elts
+    return isinstance(value, ast.Dict) and not value.keys
+
+
+def _constant_type(value: ast.expr | None) -> str:
+    if isinstance(value, ast.JoinedStr):
+        return "str"
+    if isinstance(value, ast.Constant) and value.value is not None:
+        return type(value.value).__name__
+    return ""
+
+
+class Names:
+    """What some statements bind and use. ``obj`` is the name of the method's own
+    object, whose attributes count as names with a dot in front."""
+
+    def __init__(self, nodes: Sequence[ast.AST], obj: str, nested: bool = True):
+        self.obj = obj
+        self.bound: dict[str, set[str]] = {}  # name -> types of its constants, "" if unclear
+        self.decided: set[str] = set()  # names that have a type from here on
+        self.open: set[str] = set()  # empty containers: the first item gives the type
+        self.used: set[str] = set()
+        todo = list(nodes)
+        while todo:
+            n = todo.pop()
+            self._visit(n)
+            if isinstance(n, (*_SCOPES, *_COMPREHENSIONS)):
+                self.used |= {self._name(m) for m in ast.walk(n)}
+            elif isinstance(n, ast.AugAssign):  # no first assignment, so no type
+                self.used.add(self._name(n.target))
+                todo.append(n.value)
+            else:
+                children = ast.iter_child_nodes(n)
+                todo.extend(c for c in children if nested or not isinstance(c, ast.stmt))
+
+    def _name(self, n: ast.AST) -> str:
+        if isinstance(n, ast.Name):
+            return n.id
+        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
+            return f".{n.attr}" if n.value.id == self.obj else ""
+        return ""
+
+    def _bind(self, name: str | None, constant: str = "", decided: bool = True) -> None:
+        if name:
+            self.bound.setdefault(name, set()).add(constant)
+            if decided:
+                self.decided.add(name)
+
+    def _visit(self, n: ast.AST) -> None:
+        if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            typed = isinstance(n, ast.AnnAssign)
+            for t in targets:
+                constant = "" if typed else _constant_type(n.value)
+                empty = _is_empty_container(n.value)
+                self._bind(self._name(t), constant, typed or not (empty or _is_none(n.value)))
+                if empty and not typed:
+                    self.open.add(self._name(t))
+        elif isinstance(n, (*_FUNCTIONS, ast.ClassDef)):
+            self._bind(n.name)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                self._bind((a.asname or a.name).split(".")[0])
+        elif isinstance(n, (ast.ExceptHandler, *_NAMED_NODES)):
+            self._bind(getattr(n, "name", None))
+        elif isinstance(n, ast.MatchMapping):
+            self._bind(n.rest)
+        elif isinstance(n, (ast.Name, ast.Attribute)):
+            name = self._name(n)
+            if not isinstance(n.ctx, ast.Store):
+                self.used.add(name)
+            elif name not in self.bound:
+                self._bind(name)  # a loop, `with` or tuple target
+
+
+def attributes_of(body: Sequence[ast.stmt]) -> set[str]:
+    """Attributes of a class that have a type wherever its methods stand: those the
+    class body declares and those `__init__` sets."""
+    out = {f".{name}" for name in Names(body, "", nested=False).decided}
+    for st in body:
+        if isinstance(st, _FUNCTIONS) and st.name == "__init__":
+            out |= {n for n in Names(st.body, first_param(st)).bound if n.startswith(".")}
+    return out
+
+
+def _type_depends_on_order(body: Names, orelse: Names, known: set[str], opened: set[str]) -> bool:
+    """Would a type checker see other types if the two branches changed places?
+
+    mypy gives a name the type of its first assignment in the text, and wants its
+    annotation there. So a name that is new here must not be assigned in one
+    branch and appear in the other, unless both give it the same kind of constant.
+    And if a name holds an empty container, the first item put into it decides, so
+    it must not appear in both.
+    """
+    if (body.used & orelse.used & opened) - known:
+        return True
+    for one, other in ((body, orelse), (orelse, body)):
+        for name in one.bound.keys() - known:
+            if name in other.bound:
+                kinds = one.bound[name] | other.bound[name]
+                if len(kinds) > 1 or "" in kinds:
+                    return True
+            elif name in other.used:
+                return True
     return False
 
 
@@ -397,6 +536,13 @@ class SiteCollector:
         self._typing = 0  # inside an annotation, subscript or literal-only call
         self._frozen = 0  # inside an expression whose shape is part of a site id
         self._return_inert = ""  # why `return` / `return None` is fixed in this function
+        # For type checkers: which names have a type by now, and which attributes of
+        # the class (written ".name") do wherever its methods stand?
+        self._checked = self.info.typed
+        self._known: set[str] = set()
+        self._open: set[str] = set()  # empty containers whose type comes later
+        self._attributes: set[str] = set()
+        self._obj = ""
 
     def run(self) -> list[Site]:
         self.visit_block(getattr(self.tree, "body", []), self.tree)
@@ -422,6 +568,10 @@ class SiteCollector:
                 Site("S6", st, int(isinstance(st, ast.Expr)), type(parent).__name__, inert=inert)
             )
         for i, st in enumerate(block):
+            if self._checked:
+                names = Names([st], self._obj, nested=False)
+                self._known |= names.decided
+                self._open |= names.open
             self.visit_stmt(st, block, i)
 
     def visit_stmt(self, st: ast.stmt, block: Sequence[ast.stmt], i: int) -> None:
@@ -443,9 +593,21 @@ class SiteCollector:
             else:
                 self._return_inert = ""
             self.functions.append((st, len(self.sites), True))
+            scope = self._known, self._open, self._attributes, self._obj
+            self._open, self._obj = set(), first_param(st)
+            self._known = set() if st.name == "__init__" else set(self._attributes)
+            self._attributes = set()
             self.visit_children(st)
+            self._known, self._open, self._attributes, self._obj = scope
             self.functions.append((st, len(self.sites), False))
             self._return_inert = outer
+            return
+        if isinstance(st, ast.ClassDef) and self._checked:
+            scope = self._known, self._open, self._attributes, self._obj
+            self._known, self._open, self._obj = set(), set(), ""
+            self._attributes = attributes_of(st.body)
+            self.visit_children(st)
+            self._known, self._open, self._attributes, self._obj = scope
             return
         if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and _assigns_dunder(st):
             self._typing += 1  # static tools read __all__, __slots__, ... as literals
@@ -458,16 +620,27 @@ class SiteCollector:
         s1, s3 = _s1_ok(st), _s3_ok(st, block, i)
         neg = _is_neg(st.test)
         if s1:
-            self.sites.append(Site("S1", st, int(neg), self._hash(self.shapes.positive(st.test))))
+            inert = ""
+            if self._checked:
+                body, orelse = Names(st.body, self._obj), Names(st.orelse, self._obj)
+                if _type_depends_on_order(body, orelse, self._known, self._open):
+                    inert = "a name gets its type in one of the branches"
+            shape = self._hash(self.shapes.positive(st.test))
+            self.sites.append(Site("S1", st, int(neg), shape, inert=inert))
         if s3:
             shape = self._hash(self.shapes.node(st.test)) + type(st.body[-1]).__name__
             self.sites.append(Site("S3", st, int(bool(st.orelse)), shape, block, i))
         self._enter_shape(s1 or s3)
         self.visit_expr(st.test, st)
         self._leave_shape(s1 or s3)
+        before, after = self._known, set(self._known)
         for b in [st.orelse, st.body] if (s1 and neg) else [st.body, st.orelse]:
             if b:
+                if s1:  # neither branch comes first: the key decides
+                    self._known = set(before)
                 self.visit_block(b, st)
+                after |= self._known
+        self._known = after
 
     def visit_children(self, node: ast.AST) -> None:
         for name, value in ast.iter_fields(node):
@@ -567,9 +740,11 @@ def key_bit(key: bytes, sid: str) -> int:
     return hmac.digest(key, sid.encode(), "sha256")[0] & 1
 
 
-def collect_sites(tree: ast.AST, key: bytes | None = None) -> list[Site]:
+def collect_sites(
+    tree: ast.AST, key: bytes | None = None, info: Bindings | None = None
+) -> list[Site]:
     """All sites of a module, inert ones included, with ids and key bits set."""
-    sites = SiteCollector(tree).run()
+    sites = SiteCollector(tree, info).run()
     seen: dict[str, int] = {}
     for s in sites:
         occ = seen.get(s.base, 0)

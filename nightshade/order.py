@@ -26,16 +26,26 @@ from __future__ import annotations
 import ast
 import hmac
 import re
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .core import Bindings, _Canon, _is_not, _s8_kind
+from .core import (
+    Bindings,
+    Names,
+    _Canon,
+    _is_not,
+    _s8_kind,
+    attributes_of,
+    first_param,
+)
 from .stats import MAX_SEQUENCE, Count
-from .text import Edit, Text, splice
+from .text import Text
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
+_Move = tuple[int, int, int, int]  # start and end of the place, and of the text put there
 
 # Decorators and class decorators from the standard library that neither look at
 # nor call anything else in the module.
@@ -237,7 +247,8 @@ def find_regions(
     Given the text, a comment that stands on its own between two functions also
     ends a region, so that the functions under a heading stay under it.
     """
-    purity = _Purity(tree, info or Bindings(tree))
+    info = info or Bindings(tree)
+    purity = _Purity(tree, info)
     containers = list(_containers(tree, purity))
     # A function defined twice in one place has two bodies and only one rank.
     count = Counter(
@@ -245,8 +256,9 @@ def find_regions(
     )
     regions: list[Region] = []
     for path, body in containers:
+        typed = _tied_by_type(body) if info.typed and path else set()
         for run in _runs(body, purity):
-            tied = _tied(fn for _, fn in run)
+            tied = _tied(fn for _, fn in run) | typed
             part: list[Member] = []
             parts = [part]
             for i, fn in run:
@@ -266,6 +278,21 @@ def _tied(run: Iterable[FunctionNode]) -> set[str]:
     uses = {fn.name: set(_names_used(fn)) for fn in run}
     users = {name for name, used in uses.items() if used & uses.keys()}
     return users | {name for used in uses.values() for name in used}
+
+
+def _tied_by_type(body: Sequence[ast.stmt]) -> set[str]:
+    """Methods that must stay in place because one gives an attribute its type.
+
+    mypy takes the type from the first assignment in the text, and wants the
+    annotation there. That is no concern for attributes that the class body or
+    ``__init__`` sets.
+    """
+    names = {
+        st.name: Names(st.body, first_param(st)) for st in body if isinstance(st, FunctionNode)
+    }
+    new = {a for n in names.values() for a in n.bound if a.startswith(".")} - attributes_of(body)
+    users = ({f for f, n in names.items() if a in n.bound or a in n.used} for a in new)
+    return {name for who in users if len(who) > 1 for name in who}
 
 
 def _runs(body: Sequence[ast.stmt], purity: _Purity) -> Iterator[list[tuple[int, FunctionNode]]]:
@@ -361,7 +388,7 @@ def reorder(
     ``by`` maps a function id to its sort key. ``only`` picks a single region by
     number.
     """
-    edits: list[Edit] = []
+    moves: list[_Move] = []
     regions = find_regions(tree, text=T)
     for r in regions if only is None else regions[only : only + 1]:
         ranks = [by(function_id(r.container, m.node.name)) for m in r.free]
@@ -371,9 +398,23 @@ def reorder(
         ]
         for slot, source in enumerate(sorted(range(len(slots)), key=ranks.__getitem__)):
             if slot != source:
-                a, b = slots[source]
-                edits.append((*slots[slot], T.src[a:b]))
-    return splice(T.src, edits) if edits else T.src, len(edits)
+                moves.append((*slots[slot], *slots[source]))
+    return _apply(T.src, sorted(moves), 0, len(T.src)), len(moves)
+
+
+def _apply(src: str, moves: Sequence[_Move], start: int, end: int) -> str:
+    """The text from start to end with the moves inside it done. A function that
+    moves can hold a class whose methods move as well."""
+    out: list[str] = []
+    for i in range(bisect_left(moves, (start,)), len(moves)):
+        first, last, a, b = moves[i]
+        if last > end:
+            break
+        if first >= start:
+            # the text at a is itself a place, so look for moves after that
+            out += [src[start:first], src[a], _apply(src, moves, a + 1, b)]
+            start = last
+    return "".join([*out, src[start:end]])
 
 
 class _OrderedCanon(_Canon):

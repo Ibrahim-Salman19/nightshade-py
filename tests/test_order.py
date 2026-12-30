@@ -10,7 +10,14 @@ import pytest
 
 from nightshade import Original, detect, detect_many, embed, equivalent, stats
 from nightshade.attacks import sort_functions
-from nightshade.order import distinct, fixed_name, rank, sequences
+from nightshade.order import (
+    canonical_program,
+    distinct,
+    fixed_name,
+    rank,
+    reorder,
+    sequences,
+)
 from nightshade.stats import (
     LONGEST_RUN,
     MAX_SEQUENCE,
@@ -448,3 +455,23 @@ def test_random_modules_define_the_same_things():
         moved += r["order"]["moved"] > 0
     assert ran > 200
     assert moved > 40
+
+
+def test_a_moved_function_can_hold_a_class_whose_methods_move():
+    # The edits lie inside each other. They must not need the slow way, which
+    # sorts one group of functions at a time.
+    method = "        def {}(self):\n            return {!r}\n\n"
+    code = "".join(
+        f"def {outer}():\n    class C:\n"
+        + "".join(method.format(m, outer + m) for m in ("one", "two", "three", "four"))
+        + "    return C\n\n\n"
+        for outer in ("alpha", "beta", "gamma", "delta")
+    )
+    tree = ast.parse(code)
+    for key in range(20):
+        new, moved = reorder(Text(code, tree), tree, lambda fid, k=key: rank(b"%d" % k, fid))
+        assert canonical_program(ast.parse(new)) == canonical_program(tree)
+        ids = sequences(ast.parse(new), Text(new, ast.parse(new)))
+        assert len(ids) == 5
+        assert all(q == sorted(q, key=lambda fid: rank(b"%d" % key, fid)) for q in ids)
+        assert moved

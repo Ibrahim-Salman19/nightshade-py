@@ -424,9 +424,10 @@ class _Marker:
         """Adopt src if it is the same program and every wanted site has its bit."""
         try:
             tree = parse(src)
-            if canonical_dump(tree) != self.canon:
+            info = Bindings(tree)
+            if canonical_dump(tree, info) != self.canon:
                 return False
-            sites = collect_sites(tree, self.key)
+            sites = collect_sites(tree, self.key, info)
         except UNREADABLE:
             return False
         if sorted(s.sid for s in sites) != self.sids:

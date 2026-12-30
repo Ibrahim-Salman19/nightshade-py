@@ -28,7 +28,7 @@ cmd.py                 20/22   17/17  7.5e-18    20/22   11/17  8.2e-05    20/22
 difflib.py             68/75   34/36  1.8e-25    68/75   21/36  1.1e-12    68/75   36/36  3.3e-28
 posixpath.py           30/30   11/19  1.6e-08    30/30   11/19  1.6e-08    30/30    4/4   5.4e-09
 contextlib.py          28/29   17/17  5.2e-15    28/29    9/17  8.8e-07    28/29   17/17  5.2e-15
-turtle.py             132/134 183/186 9.5e-180   132/134  97/186 2.8e-35   132/134 186/186 7.9e-192
+turtle.py             125/127 127/130 6.3e-112   125/127  65/130 3.8e-33   125/127 130/130 4.0e-124
 string.py              17/18   13/14  1.9e-08    17/18    6/14  7.5e-04    17/18   13/13  3.9e-10
 getopt.py              14/15    5/6   4.4e-04    14/15    3/6   3.9e-03    14/15    6/6   1.7e-04
 socket.py              41/41   20/20  4.3e-20    41/41   11/20  1.2e-11    41/41   20/20  4.3e-20
@@ -51,7 +51,7 @@ opcode.py              13/13    5/5   1.5e-05    13/13    3/5   9.7e-04    13/13
 linecache.py           16/17    6/6   3.1e-06    16/17    2/6   1.4e-03    16/17    6/6   3.1e-06
 netrc.py               17/17    6/6   3.5e-06    17/17    5/6   2.7e-05    17/17    6/6   3.5e-06
 pkgutil.py             37/38    9/9   1.1e-12    37/38    5/9   2.9e-09    37/38    9/9   1.1e-12
-typing.py             168/175  64/64  7.5e-76   168/175  46/64  1.2e-42   168/175  63/64  3.7e-73
+typing.py             149/156  64/64  1.6e-70   149/156  46/64  2.4e-37   149/156  63/64  8.0e-68
 subprocess.py         137/138  22/23  7.8e-47   137/138  11/23  3.6e-38   137/138  23/23  7.4e-49
 _weakrefset.py          7/7    15/15  5.6e-08     7/7    11/15  1.2e-02     7/7    15/15  5.6e-08
 operator.py            12/12   47/51  2.4e-27    12/12   30/51  3.3e-04    11/11   41/50  8.3e-17
@@ -84,21 +84,21 @@ dis.py                 29/29   28/28  2.1e-22    29/29   16/28  2.9e-08    29/29
 lzma.py                13/13   14/14  1.5e-11    13/13    6/14  1.2e-03    13/13   14/14  1.5e-11
 
   files                            80
-  sites                            3063
-  set                              2933
-  functions moved                  1787
+  sites                            3037
+  set                              2907
+  functions moved                  1735
   not equivalent                   0
-  sites after reformat             2933
-  functions to order               2189
-  in order after reformat          2149
+  sites after reformat             2907
+  functions to order               2133
+  in order after reformat          2093
   detected after reformat          64
   ... then renamed                 48
   ... then renamed, with original  64
   ... and functions sorted         50
 
 unmarked code, 2000 unrelated keys, share reaching p < 0.05 and p < 0.001:
-  one file at a time                                  2.153%   0.029%
-  all files together                                  1.050%   0.000%
-  one file at a time, marked copy as original         2.096%   0.027%
-  all files together, marked copy as original         1.000%   0.000%
-  if repeated ids counted as independent (not used)  22.100%   8.300%
+  one file at a time                                  2.156%   0.027%
+  all files together                                  1.000%   0.050%
+  one file at a time, marked copy as original         2.097%   0.027%
+  all files together, marked copy as original         0.900%   0.000%
+  if repeated ids counted as independent (not used)  21.850%   8.050%
