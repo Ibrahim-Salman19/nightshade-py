@@ -3,6 +3,7 @@
     python3 eval/ai_rewrite.py rewrite --url http://localhost:8080/v1 --name MODEL
     python3 eval/ai_rewrite.py score
     python3 eval/ai_rewrite.py run
+    python3 eval/ai_rewrite.py keys
 
 ``rewrite`` marks each program with a key of its own, asks the model to rewrite
 it, and stores the answer as eval/ai_rewrites/MODEL/PROGRAM.STYLE.RUN.txt. There
@@ -16,6 +17,9 @@ counts as not detected.
 
 ``run`` executes the answers and reports which of them still print what the
 original prints. This runs code that a model wrote, so do it in a container.
+
+``keys`` counts false alarms: how often do the rewritten projects seem to carry
+a key that nobody used?
 """
 
 from __future__ import annotations
@@ -39,7 +43,9 @@ sys.path.insert(0, str(ROOT))
 
 from nightshade import Original, detect_many, embed  # noqa: E402
 from nightshade.attacks import sort_functions  # noqa: E402
+from nightshade.detection import _score_files, read_files  # noqa: E402
 from nightshade.gemini import PROMPT, strip_fences  # noqa: E402
+from nightshade.keys import marking_key_bytes  # noqa: E402
 
 OUT = ROOT / "eval" / "ai_rewrites"
 PROGRAMS = {
@@ -272,6 +278,26 @@ def run(_: argparse.Namespace) -> None:
     print(f"\n{same} of {total} still print the same")
 
 
+def keys(args: argparse.Namespace) -> None:
+    """Compare every rewritten project with its original, under unrelated keys."""
+    projects: defaultdict[tuple[str, str, str], list[tuple[str, str]]] = defaultdict(list)
+    for path in sorted(OUT.glob("*/*-*.txt")):
+        program, style, run = path.name.removesuffix(".txt").split(".")
+        projects[path.parent.name, style, run].append((program, path.read_text(encoding="utf-8")))
+    limits = (0.05, 0.01, 0.001)
+    ps: list[float] = []
+    for (model, style, run), files in projects.items():
+        # Read and compare once. Only the scoring depends on the key.
+        evidence = read_files(files, original_of(files[0][0]))
+        unrelated = (marking_key_bytes(f"null-{i}") for i in range(args.keys))
+        found = [_score_files(key, evidence)[0]["p"] for key in unrelated]
+        counts = "  ".join(f"p < {t}: {sum(p < t for p in found)}" for t in limits)
+        print(f"{model:18} {style:9} key {int(run) + 1}  {counts}", flush=True)
+        ps += found
+    shares = ", ".join(f"{sum(p < t for p in ps) / len(ps):.3%} below {t}" for t in limits)
+    print(f"\n{len(ps):,} scans with unrelated keys: {shares}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(required=True)
@@ -286,6 +312,9 @@ def main() -> None:
     p.set_defaults(run=score)
     p = sub.add_parser("run")
     p.set_defaults(run=run)
+    p = sub.add_parser("keys")
+    p.add_argument("--keys", type=int, default=2000, help="unrelated keys for each project")
+    p.set_defaults(run=keys)
     args = parser.parse_args()
     args.run(args)
 

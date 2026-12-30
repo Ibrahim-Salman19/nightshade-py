@@ -1,0 +1,174 @@
+from datetime import date, timedelta
+from collections import Counter
+
+# Threshold for alert notification
+MIN_THRESHOLD = 20
+
+class InventoryItem:
+    """Represents a specific batch of medication."""
+    def __init__(self, medicine, identifier, quantity, expiry_date):
+        self.medicine = medicine
+        self.identifier = identifier
+        self.quantity = quantity
+        self.expiry_date = expiry_date
+
+    def is_no_longer_valid(self, current_date):
+        return self.expiry_date <= current_date
+
+    def get_info(self):
+        return f"{self.identifier}: {self.quantity} x {self.medicine}, best before {self.expiry_date:%m/%Y}"
+
+    def subtract_stock(self, amount):
+        actual_taken = min(amount, self.quantity)
+        self.quantity -= actual_taken
+        return actual_taken
+
+
+class MedicalInventoryManager:
+    """Manages medicine stock and tracks distribution history."""
+    def __init__(self):
+        self.items = []
+        self.history = []
+
+    def get_imminent_expiries(self, reference_date, window_days=60):
+        deadline = reference_date + timedelta(days=window_days)
+        return [i.identifier for i in self.items if reference_date < i.expiry_date <= deadline]
+
+    def get_depleted_medicines(self, current_date):
+        all_meds = sorted({item.medicine for item in self.items})
+        shortfall = []
+        for m in all_meds:
+            if self.get_available_count(m, current_date) < MIN_THRESHOLD:
+                shortfall.append(m)
+        return shortfall
+
+    def add_stock(self, medicine, identifier, quantity, expiry_date):
+        for existing in self.items:
+            if existing.identifier == identifier:
+                existing.quantity += quantity
+                return existing
+        new_item = InventoryItem(medicine, identifier, quantity, expiry_date)
+        self.items.append(new_item)
+        return new_item
+
+    def process_order(self, medicine_name, amount_requested, current_date):
+        if self.get_available_count(medicine_name, current_date) < amount_requested:
+            return []
+        
+        successful_outlets = []
+        remaining_to_fulfill = amount_requested
+
+        # Sort by expiry to follow FEFO (First Expired, First Out)
+        sorted_inventory = sorted(self.items, key=lambda x: x.expiry_date)
+        
+        for entry in sorted_inventory:
+            if remaining_to_fulfill <= 0:
+                break
+            
+            is_correct_med = entry.medicine == medicine_name
+            is_valid = not entry.is_no_longer_valid(current_date)
+            
+            if is_correct_med and is_valid:
+                extracted = entry.subtract_stock(remaining_to_fulfill)
+                if extracted > 0:
+                    remaining_to_fulfill -= extracted
+                    successful_outlets.append((entry.identifier, extracted))
+
+        total_given = sum(qty for _, qty in successful_outlets)
+        self.history.append((current_date, medicine_name, total_given))
+        return successful_outlets
+
+    def get_available_count(self, medicine, current_date):
+        total = 0
+        for item in self.items:
+            if item.medicine == medicine and not item.is_no_longer_valid(current_date):
+                total += item.quantity
+        return total
+
+    def discard_expired(self, current_date):
+        expired_ids = []
+        kept_items = []
+        for item in self.items:
+            if item.is_no_longer_valid(current_date):
+                expired_ids.append(item.identifier)
+            else:
+                kept_items.append(item)
+        self.items = kept_items
+        return expired_ids
+
+
+def generate_visual_report(data_map, column_width=20):
+    if not data_map:
+        return []
+    
+    highest_val = max(data_map.values())
+    output_lines = []
+    for key in sorted(data_map.keys()):
+        val = data_map[key]
+        bar_size = round((val / highest_val) * column_width)
+        line = f"{key:<12}{'#' * bar_size} {val}"
+        output_lines.append(line)
+    return output_lines
+
+
+def calculate_usage_stats(event_log):
+    counts = Counter()
+    for _, med, qty in event_log:
+        counts[med] += qty
+    return dict(counts)
+
+
+def estimate_pill_count(daily_amt, tablet_strength, duration_days):
+    # Use ceiling division to ensure sufficient dosage
+    units_per_day = (daily_amt + tablet_strength - 1) // tablet_strength
+    return int(units_per_day * duration_days)
+
+
+def compute_patient_dosage(weight_kg, dose_per_kg, cap):
+    calculated = weight_kg * dose_per_kg
+    return min(calculated, cap)
+
+
+def check_contraindication(drug_a, drug_b):
+    forbidden = [("aspirin", "warfarin"), ("codeine", "tramadol")]
+    for pair in forbidden:
+        if (drug_a, drug_b) == pair or (drug_b, drug_a) == pair:
+            return True
+    return False
+
+
+def main():
+    ref_date = date(2026, 5, 4)
+    manager = MedicalInventoryManager()
+    
+    manager.add_stock("aspirin", "A1", 30, date(2026, 6, 1))
+    manager.add_stock("aspirin", "A2", 50, date(2027, 1, 1))
+    manager.add_stock("codeine", "C1", 12, date(2026, 5, 1))
+    manager.add_stock("warfarin", "W1", 15, date(2028, 2, 1))
+    
+    updated_item = manager.add_stock("aspirin", "A2", 10, date(2027, 1, 1))
+    print(updated_item.get_info())
+
+    target_pills = estimate_pill_count(compute_patient_dosage(62, 15, 900), 300, 14)
+    print("need", target_pills, "->", manager.process_order("aspirin", target_pills, ref_date))
+    
+    codeine_res = manager.process_order("codeine", 5, ref_date)
+    codeine_stock = manager.get_available_count("codeine", ref_date)
+    print("codeine:", codeine_res, codeine_stock)
+
+    print("soon:", manager.get_imminent_expiries(ref_date), "low:", manager.get_depleted_medicines(ref_date))
+    print("thrown away:", manager.discard_expired(ref_date))
+    
+    conflict1 = check_contraindication("warfarin", "aspirin")
+    conflict2 = check_contraindication("aspirin", "codeine")
+    print("together?", conflict1, conflict2)
+
+    manager.process_order("warfarin", 7, ref_date)
+    
+    stats = calculate_usage_stats(manager.history)
+    for row in generate_visual_report(stats):
+        print(row)
+
+
+if __name__ == "__main__":
+    main()

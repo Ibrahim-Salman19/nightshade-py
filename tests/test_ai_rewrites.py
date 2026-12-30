@@ -21,13 +21,15 @@ TABLE = {
     ("qwen3-coder-30b", "refactor"): (2, 2, 2, 2),
     ("qwen3-coder-30b", "disguise"): (11, 4, 11, 9),
     ("gemma-4-26b", "refactor"): (8, 0, 7, 0),
-    ("gemma-4-26b", "disguise"): (8, 0, 1, 0),
+    ("gemma-4-26b", "disguise"): (18, 0, 7, 0),
 }
 # The p-values for the project of five files, all of them together.
 PROJECTS = {
     ("qwen3-coder-30b", "disguise", 0): ("2.4e-6", "3.1e-37", "9.3e-10"),
     ("gemma-4-26b", "refactor", 0): ("0.02", "1.7e-20", "0.51"),
     ("gemma-4-26b", "disguise", 0): ("0.40", "1.7e-4", "1.00"),
+    ("gemma-4-26b", "disguise", 1): ("1.00", "3.8e-17", "1.00"),
+    ("gemma-4-26b", "disguise", 2): ("0.15", "5.8e-17", "0.37"),
 }
 
 

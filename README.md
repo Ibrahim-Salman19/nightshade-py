@@ -2,7 +2,7 @@
 
 Nightshade-Py hides a **secret, keyed fingerprint** in Python source code. The marked code **behaves like the original**. Later, anyone holding the key can test suspicious code, such as a copied repository, a "rewritten" project or an AI model's output, and get a **p-value** for whether it came from your code.
 
-The fingerprint sits in two places: in small choices between two spellings of the same thing, and in the order of the functions. It survives formatters (black, ruff), comment and docstring stripping, and renaming of every identifier. If you compare with your original, it also survives most rewrites by a language model: it was found in 9 of 10 files that a model refactored and in 12 of 19 that it was told to disguise. Scanned as a whole, a rewritten project of five files was found 3 of 3 times. [Results](#results-measured-reproducible) has the details, including the failures.
+The fingerprint sits in two places: in small choices between two spellings of the same thing, and in the order of the functions. It survives formatters (black, ruff), comment and docstring stripping, and renaming of every identifier. If you compare with your original, it also survives most rewrites by a language model: it was found in 9 of 10 files that a model refactored and in 18 of 29 that it was told to disguise. Scanned as a whole, a rewritten project of five files was found 5 of 5 times. [Results](#results-measured-reproducible) has the details, including the failures.
 
 > This rebuilds, in Python and from scratch, the idea behind the team's earlier Java tool [night-shade](https://github.com/Ibrahim-Salman19/night-shade). The focus has moved from obfuscation to **provable provenance**.
 
@@ -91,7 +91,7 @@ Each recipient's key is derived from yours, so there is still one secret to keep
   | Qwen3-Coder 30B | refactor | 95–99% | 2 of 2 | **2 of 2** | 2 of 2 |
   | Qwen3-Coder 30B | disguise | 31–45% | 4 of 11 | **11 of 11** | 9 of 11 |
   | Gemma 4 26B | refactor | 40–58% | 0 of 8 | **7 of 8** | 0 of 8 |
-  | Gemma 4 26B | disguise | 14–28% | 0 of 8 | **1 of 8** | 0 of 8 |
+  | Gemma 4 26B | disguise | 14–28% | 0 of 18 | **7 of 18** | 0 of 18 |
 
   Each file is scored on its own there. This is the project of five files as a whole, as p-values:
 
@@ -100,13 +100,15 @@ Each recipient's key is derived from yours, so there is still one secret to keep
   | Qwen3-Coder 30B | disguise, key 1 | 2.4e-6 | **3.1e-37** | 9.3e-10 |
   | Gemma 4 26B | refactor, key 1 | 0.02 | **1.7e-20** | 0.51 |
   | Gemma 4 26B | disguise, key 1 | 0.40 | **1.7e-4** | 1.00 |
+  | Gemma 4 26B | disguise, key 2 | 1.00 | **3.8e-17** | 1.00 |
+  | Gemma 4 26B | disguise, key 3 | 0.15 | **5.8e-17** | 0.37 |
 
-  - More code helps. None of the five files that Gemma disguised is found alone, but together they are.
+  - More code helps. Of the 15 project files that Gemma disguised, 6 are found alone. All three projects are found.
   - Without the original, a rewrite usually hides the mark. Keep your source and pass it.
-  - Gemma respells most of the code, so what is found there is mostly the order of the functions. It moves functions too when it disguises a program, and if somebody sorts them as well, nothing is left.
-  - The detector was developed while looking at the 14 answers for the three small programs. The 15 for the project were scored once, after it was finished, and changed nothing in it. In 6,000 scans of the rewritten projects with unrelated keys, none reaches p < 0.001.
-  - Do the rewrites still work? The marked copies print exactly what the originals print. Of the 24 answers for programs that print anything, 12 still do (`python3 eval/ai_rewrite.py run`): 11 of Gemma's 14 and 1 of Qwen's 10. Qwen mostly reworded the printed text, and one of its programs crashes.
-  - This is a small test: 29 answers, four programs, no commercial model. A stronger model may leave less.
+  - Gemma respells most of the code, so what is found there is mostly the order of the functions. When it disguises a program, it sometimes moves functions too: 47 of 60 were still in order with key 1, and 58 of 61 with the other two. That is why the three p-values differ so much. If somebody sorts the functions as well, nothing is left.
+  - The detector was developed while looking at the 14 answers for the three small programs. The 25 for the project had no part in it. They were scored after the detector was finished, and all of them are reported here. In 100,000 scans of the rewritten projects with unrelated keys, 0.03% reach p < 0.001, where chance allows 0.1% (`python3 eval/ai_rewrite.py keys --keys 20000`).
+  - Do the rewrites still work? The marked copies print exactly what the originals print. Of the 34 answers for programs that print anything, 20 still do (`python3 eval/ai_rewrite.py run`): 19 of Gemma's 24 and 1 of Qwen's 10. Qwen mostly reworded the printed text, and one of its programs crashes.
+  - This is a small test: 39 answers, four programs, no commercial model. A stronger model may leave less.
 - **Gemini.** The rewrite in the web app was last measured with the first version, before the order of functions carried a mark: 10 runs with `gemini-3.5-flash` left 15 or 16 of 23 to 24 sites matching, which is **not detected**. It has not been measured since. The app shows what it gets.
 
 ## Run it

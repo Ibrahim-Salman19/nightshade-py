@@ -1,0 +1,163 @@
+"""Inventory management system for medical supplies."""
+
+from datetime import date, timedelta
+from collections import Counter
+
+THRESHOLD = 20
+
+class SupplyLot:
+    """Represents a specific batch of medication."""
+    def __init__(self, label, id_tag, quantity, expiry_dt):
+        self.label = label
+        self.id_tag = id_tag
+        self.quantity = quantity
+        self.expiry_dt = expiry_dt
+
+    def reduce(self, amount):
+        """Subtracts requested units from the current stock."""
+        actual = min(amount, self.quantity)
+        self.quantity -= actual
+        return actual
+
+    def get_info(self):
+        """Returns a formatted string of lot details."""
+        date_str = self.expiry_dt.strftime("%m/%Y")
+        return f"{self.id_tag}: {self.quantity} x {self.label}, best before {date_str}"
+
+    def is_invalid(self, current_date):
+        """Checks if the lot has passed its expiration date."""
+        return self.expiry_dt <= current_date
+
+
+class MedicalInventory:
+    """Manages various medication lots and transaction history."""
+    def __init__(self):
+        self.stockpile = []
+        self.history = []
+
+    def get_shortage_list(self, current_date):
+        """Identifies medicines where valid stock is below THRESHOLD."""
+        unique_meds = sorted({item.label for item in self.stockpile})
+        return [m for m in unique_meds if self.get_available_count(m, current_date) < THRESHOLD]
+
+    def add_stock(self, name, tag, qty, expiry):
+        """Adds new supply or updates existing lot by ID."""
+        for item in self.stockpile:
+            if item.id_tag == tag:
+                item.quantity += qty
+                return item
+        new_lot = SupplyLot(name, tag, qty, expiry)
+        self.stockpile.append(new_lot)
+        return new_lot
+
+    def get_available_count(self, name, current_date):
+        """Calculates total non-expired quantity for a specific medicine."""
+        total = 0
+        for item in self.stockpile:
+            if item.label == name and not item.is_invalid(current_date):
+                total += item.quantity
+        return total
+
+    def purge_expired(self, current_date):
+        """Removes all expired lots from the stockpile."""
+        valid_items = []
+        removed_tags = []
+        for item in self.stockpile:
+            if item.is_invalid(current_date):
+                removed_tags.append(item.id_tag)
+            else:
+                valid_items.append(item)
+        self.stockpile = valid_items
+        return removed_tags
+
+    def fulfill_order(self, name, qty_req, current_date):
+        """Allocates stock using FIFO (First-In-First-Out) based on expiry."""
+        if self.get_available_count(name, current_date) < qty_req:
+            return []
+
+        allocated = []
+        remaining_to_fill = qty_req
+        sorted_lots = sorted(self.stockpile, key=lambda x: x.expiry_dt)
+
+        for lot in sorted_lots:
+            if remaining_to_fill <= 0:
+                break
+            if lot.label == name and not lot.is_invalid(current_date):
+                taken = lot.reduce(remaining_to_fill)
+                if taken > 0:
+                    remaining_to_fill -= taken
+                    allocated.append((lot.id_tag, taken))
+
+        self.history.append((current_date, name, qty_req - remaining_to_fill))
+        return allocated
+
+    def get_near_expiry(self, current_date, window=60):
+        """Finds IDs of lots expiring within the specified day window."""
+        deadline = current_date + timedelta(days=window)
+        return [i.id_tag for i in self.stockpile if current_date < i.expiry_dt <= deadline]
+
+
+def check_conflict(med1, med2):
+    """Determines if two drugs have a known contraindication."""
+    forbidden = {("aspirin", "warfarin"), ("codeine", "tramadol"), ("warfarin", "aspirin"), ("tramadol", "codeine")}
+    return (med1, med2) in forbidden
+
+
+def calc_total_pills(dose_mg, strength_mg, duration):
+    """Calculates total units needed for a course of treatment."""
+    daily = (dose_mg + strength_mg - 1) // strength_mg
+    return int(daily * duration)
+
+
+def get_usage_stats(log_data):
+    """Aggregates quantity used per medicine from the log."""
+    counts = Counter()
+    for _, med, amount in log_data:
+        counts[med] += amount
+    return dict(counts)
+
+
+def calculate_patient_dose(weight, factor, cap):
+    """Calculates dosage based on weight, capped at a maximum value."""
+    val = weight * factor
+    return min(val, cap)
+
+
+def generate_visual_report(data, max_width=20):
+    """Creates a text-based bar chart of medication usage."""
+    if not data:
+        return []
+    peak = max(data.values())
+    output = []
+    for k in sorted(data.keys()):
+        v = data[k]
+        bar_len = round((v / peak) * max_width)
+        output.append(f"{k:<12}{'#' * bar_len} {v}")
+    return output
+
+
+def main():
+    ref_date = date(2026, 5, 4)
+    inv = MedicalInventory()
+    inv.add_stock("aspirin", "A1", 30, date(2026, 6, 1))
+    inv.add_stock("aspirin", "A2", 50, date(2027, 1, 1))
+    inv.add_stock("codeine", "C1", 12, date(2026, 5, 1))
+    inv.add_stock("warfarin", "W1", 15, date(2028, 2, 1))
+
+    print(inv.add_stock("aspirin", "A2", 10, date(2027, 1, 1)).get_info())
+    
+    needed_qty = calc_total_pills(calculate_patient_dose(62, 15, 900), 300, 14)
+    print("need", needed_qty, "->", inv.fulfill_order("aspirin", needed_qty, ref_date))
+    
+    print("codeine:", inv.fulfill_order("codeine", 5, ref_date), inv.get_available_count("codeine", ref_date))
+    print("soon:", inv.get_near_expiry(ref_date), "low:", inv.get_shortage_list(ref_date))
+    print("thrown away:", inv.purge_expired(ref_date))
+    print("together?", check_conflict("warfarin", "aspirin"), check_conflict("aspirin", "codeine"))
+    
+    inv.fulfill_order("warfarin", 7, ref_date)
+    for line in generate_visual_report(get_usage_stats(inv.history)):
+        print(line)
+
+
+if __name__ == "__main__":
+    main()
