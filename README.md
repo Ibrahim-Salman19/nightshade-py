@@ -2,7 +2,7 @@
 
 Nightshade-Py hides a **secret, keyed fingerprint** in Python source code. The marked code **behaves like the original**. Later, anyone holding the key can test suspicious code, such as a copied repository, a "rewritten" project or an AI model's output, and get a **p-value** for whether it came from your code.
 
-The fingerprint sits in two places: in small choices between two spellings of the same thing, and in the order of the functions. It survives formatters (black, ruff), comment and docstring stripping, and renaming of every identifier. If you compare with your original, it also survives most rewrites by a language model: it was found in all 5 refactored programs and in 7 of 9 that a model was told to disguise. [Results](#results-measured-reproducible) has the details, including the failures.
+The fingerprint sits in two places: in small choices between two spellings of the same thing, and in the order of the functions. It survives formatters (black, ruff), comment and docstring stripping, and renaming of every identifier. If you compare with your original, it also survives most rewrites by a language model: it was found in 9 of 10 files that a model refactored and in 12 of 19 that it was told to disguise. Scanned as a whole, a rewritten project of five files was found 3 of 3 times. [Results](#results-measured-reproducible) has the details, including the failures.
 
 > This rebuilds, in Python and from scratch, the idea behind the team's earlier Java tool [night-shade](https://github.com/Ibrahim-Salman19/night-shade). The focus has moved from obfuscation to **provable provenance**.
 

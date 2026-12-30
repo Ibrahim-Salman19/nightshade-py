@@ -71,6 +71,22 @@ def test_the_readme_reports_what_is_found_in_a_whole_project():
         assert readme_row(NAMES[model], f"{style}, key {run + 1}") == list(ps)
 
 
+def test_the_summary_at_the_top_of_the_readme_counts_the_same_answers():
+    def hits(**wanted):
+        found = [
+            r["compared"]["detected"]
+            for r in RESULTS
+            if all((r["files"] > 1 if k == "whole" else r[k]) == v for k, v in wanted.items())
+        ]
+        return f"{sum(found)} of {len(found)}"
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    refactored = hits(style="refactor", whole=False)
+    assert f"{refactored} files that a model refactored" in readme
+    assert f"{hits(style='disguise', whole=False)} that it was told to disguise" in readme
+    assert f"project of five files was found {hits(whole=True)} times" in readme
+
+
 def test_other_keys_stay_at_chance():
     ps = []
     for r in RESULTS:
