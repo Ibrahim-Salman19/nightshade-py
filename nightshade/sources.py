@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import fnmatch
 import io
 import os
@@ -47,6 +48,14 @@ def python_files(root: Path, exclude: Sequence[str] = (), skip: Path | None = No
 
 def _excluded(rel: Path, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatch(rel.as_posix(), p) or fnmatch.fnmatch(rel.name, p) for p in patterns)
+
+
+def read_text(path: Path) -> str:
+    """A key or a list of names. Windows PowerShell writes ``>`` as UTF-16, and some
+    editors put a byte order mark in front, which must not become part of the key."""
+    raw = path.read_bytes()
+    utf16 = raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    return raw.decode("utf-16" if utf16 else "utf-8-sig")
 
 
 def read_source(path: Path) -> tuple[str, str]:

@@ -2,6 +2,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 
 import pytest
@@ -136,6 +137,33 @@ def test_key_sources(tree, tmp_path, capsys, monkeypatch):
     assert "no key" in fails(capsys, "detect", str(tree))
     assert "key file" in fails(capsys, "detect", str(tree), "--key-file", str(tmp_path / "none"))
     assert "longer than 64" in fails(capsys, "embed", str(tree), "--key", "x" * 65)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_key_and_name_files_as_windows_writes_them(tree, tmp_path, capsys, monkeypatch, encoding):
+    # PowerShell 5 turns `nightshade keygen > my.key` into UTF-16 with a byte order mark.
+    monkeypatch.delenv("NIGHTSHADE_KEY")
+    key_file, names = tmp_path / "my.key", tmp_path / "names.txt"
+    key_file.write_bytes((KEY + "\r\n").encode(encoding))
+    names.write_bytes("Zoë\r\nBob\r\n".encode(encoding))
+    assert main(["commit", "--key-file", str(key_file)]) == 0
+    assert capsys.readouterr().out.strip() == commitment(KEY)
+    trace = ["trace", str(tree), "--key-file", str(key_file), "--recipients", str(names)]
+    assert main([*trace, "--json"]) == 0
+    assert {r["recipient"] for r in json.loads(capsys.readouterr().out)["recipients"]} == {
+        "Zoë",
+        "Bob",
+    }
+
+
+def test_output_that_cannot_show_a_name(tmp_path):
+    code = tmp_path / "a.py"
+    code.write_text("def größe(x):\n    return x + 1\n\n\ndef b(x):\n    return [x]\n", "utf-8")
+    command = [sys.executable, "-m", "nightshade", "detect", str(code), "--original", str(code)]
+    env = {**os.environ, "NIGHTSHADE_KEY": KEY, "PYTHONIOENCODING": "ascii"}
+    done = subprocess.run([*command, "-v"], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert r"gr\xf6\xdfe" in done.stdout
 
 
 def test_weak_key_warning(capsys):

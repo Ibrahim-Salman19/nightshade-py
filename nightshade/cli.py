@@ -16,6 +16,7 @@ One copy per recipient, and whose copy leaked:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -27,7 +28,7 @@ from . import __version__
 from .detection import detect_many, trace
 from .keys import commitment, generate_key, is_weak, marking_key_bytes, recipient_key
 from .matching import Original, Recognised
-from .sources import python_files, read_source, write_bytes, write_source
+from .sources import python_files, read_source, read_text, write_bytes, write_source
 from .stats import detected
 from .text import describe_error
 from .watermark import embed
@@ -50,10 +51,10 @@ def _key(args: argparse.Namespace) -> str:
     if args.key_file:
         try:
             stdin = args.key_file == "-"
-            text = sys.stdin.read() if stdin else Path(args.key_file).read_text("utf-8")
+            text = sys.stdin.read() if stdin else read_text(Path(args.key_file))
         except (OSError, UnicodeDecodeError) as exc:
             _fail(f"cannot read the key file: {exc}")
-        key = text.strip("\r\n")
+        key = text.removeprefix("\ufeff").strip("\r\n")
     else:
         key = args.key or os.environ.get(KEY_ENV, "")
     if not key:
@@ -251,7 +252,7 @@ def _recipients(args: argparse.Namespace) -> list[str]:
     names = list(args.recipient)
     if args.recipients:
         try:
-            lines = Path(args.recipients).read_text("utf-8-sig").splitlines()
+            lines = read_text(Path(args.recipients)).splitlines()
         except (OSError, UnicodeDecodeError) as exc:
             _fail(f"cannot read the list of recipients: {exc}")
         names += [line.strip() for line in lines if line.strip() and line.strip()[0] != "#"]
@@ -384,6 +385,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # names in the code can be in any script
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     args = _parser().parse_args(argv)
     # Long chains of operators nest deeply; the default limit of 1000 is low for them.
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 5000))

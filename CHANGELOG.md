@@ -14,6 +14,7 @@ First release meant for real use. Site ids are unchanged, so code marked with th
 - **A key leak.** For a key over 64 bytes, the published commitment was the effective HMAC key. Such keys are refused for marking.
 - `embed` keeps CRLF line endings, byte order marks, declared encodings, file modes, symbolic links and a missing final newline. Files are replaced in one step.
 - `embed --out` copies files it cannot parse, so the output tree is complete. A missing path is an error.
+- **Keys written by Windows.** `nightshade keygen > my.key` in Windows PowerShell writes UTF-16, which `--key-file` refused, and a byte order mark in a UTF-8 key file became part of the key. Both are read correctly now. Printing a name that the terminal's encoding lacks no longer crashes.
 
 ### Added
 
@@ -25,7 +26,7 @@ First release meant for real use. Site ids are unchanged, so code marked with th
 - `nightshade` command with `keygen`, `commit`, `--key-file`, `--dry-run`, `--json`, `--exclude` and `--exit-code`.
 - Python API: `nightshade.embed`, `detect`, `detect_many`, `trace`, `Original`, `equivalent`, `commitment`, `recipient_key`, `generate_key`. Typed.
 - Web API: rate limits, a limit on Gemini use, JSON-only requests, a content security policy and generic messages for internal errors.
-- Tests for every rewrite, the statistics, the command line, the API and the id format, plus random-program checks and a script that runs CPython's own test suite on a marked standard library. CI on Python 3.10 to 3.14.
+- Tests for every rewrite, the statistics, the command line, the API and the id format, plus random-program checks and a script that runs CPython's own test suite on a marked standard library. CI on Python 3.10 to 3.14, and on Windows and macOS.
 
 ### Changed
 
