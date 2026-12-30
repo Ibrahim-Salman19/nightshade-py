@@ -186,6 +186,7 @@ def results(folder: Path = OUT) -> Iterator[dict[str, Any]]:
         if len(files) > 1:
             program = files[0][0]
             out = {"model": model, "program": project, "style": style, "files": len(files)}
+            out |= {"run": int(run)}
             yield out | judge(files, key_for(program, int(run)), original_of(program))
 
 

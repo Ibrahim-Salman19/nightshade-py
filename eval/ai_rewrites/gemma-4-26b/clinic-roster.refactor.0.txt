@@ -1,0 +1,172 @@
+"""Plans night shifts for the staff and checks the plan."""
+
+from collections import Counter
+from itertools import cycle
+
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+ROLE_RATES = {"nurse": 450, "doctor": 1100}
+
+
+class Worker:
+    def __init__(self, name, role, unavailable_days=()):
+        self.name = name
+        self.role = role
+        self.unavailable_days = set(unavailable_days)
+
+    def calculate_pay(self, num_nights, bonus_percentage=0):
+        """Twelve hours a night. The bonus is a percentage."""
+        base_pay = num_nights * 12 * ROLE_RATES[self.role]
+        return base_pay + (base_pay * bonus_percentage // 100)
+
+    def can_work(self, day):
+        return day not in self.unavailable_days
+
+    def get_initials(self):
+        return "".join(part[0] for part in self.name.split()).upper()
+
+
+class ShiftPlan:
+    """Who works in which night."""
+
+    def __init__(self, staff):
+        self.staff = staff
+        self.schedule = {day: [] for day in DAYS}
+
+    def swap_worker(self, current_worker, replacement, day):
+        """Let `replacement` work instead of `current_worker`, if possible."""
+        crew = self.schedule[day]
+        if (
+            current_worker not in crew 
+            or replacement in crew 
+            or not replacement.can_work(day)
+        ):
+            return False
+        else:
+            index = crew.index(current_worker)
+            crew[index] = replacement
+            return True
+
+    def get_schedule_table(self):
+        rows = []
+        for day, crew in self.schedule.items():
+            names = ", ".join(w.get_initials() for w in crew) or "nobody"
+            rows.append(f"{day} | {names}")
+        return rows
+
+    def assign_worker(self, day, worker):
+        if not worker.can_work(day) or worker in self.schedule[day]:
+            return False
+        else:
+            self.schedule[day].append(worker)
+            return True
+
+    def fill_role_slots(self, role, required_count=1):
+        """Go round the staff until every night has enough people of the role."""
+        eligible_staff = [w for w in self.staff if w.role == role]
+        staff_iterator = cycle(eligible_staff)
+        for day in DAYS:
+            needed = required_count
+            for _ in range(len(eligible_staff)):
+                if needed == 0:
+                    break
+                elif self.assign_worker(day, next(staff_iterator)):
+                    needed -= 1
+
+    def get_role_gaps(self):
+        roles = sorted({w.role for w in self.staff})
+        return [
+            (day, role) 
+            for day in DAYS 
+            for role in roles 
+            if not self._count_role_in_crew(self.schedule[day], role)
+        ]
+
+    def get_worker_nights(self, worker):
+        return [day for day in DAYS if worker in self.schedule[day]]
+
+    def _count_role_in_crew(self, crew, role):
+        return sum(1 for w in crew if w.role == role)
+
+
+def get_busiest_worker(plan):
+    name_counts = Counter()
+    for crew in plan.schedule.values():
+        name_counts.update(w.name for w in crew)
+    return name_counts.most_common(1)[0]
+
+
+def identify_problems(plan, max_consecutive_nights=3):
+    issues = []
+    for worker in plan.staff:
+        work_days = plan.get_worker_nights(worker)
+        max_run = calculate_longest_consecutive_run(work_days)
+        if max_run > max_consecutive_nights:
+            issues.append(f"{worker.name}: {max_run} nights in a row")
+
+    for day, role in plan.get_role_gaps():
+        issues.append(f"{day}: no {role}")
+    return issues
+
+
+def calculate_longest_consecutive_run(work_days):
+    """The most nights in a row. The week does not wrap around."""
+    max_run = current_run = 0
+    for day in DAYS:
+        if day in work_days:
+            current_run += 1
+        else:
+            current_run = 0
+        max_run = max(max_run, current_run)
+    return max_run
+
+
+def calculate_total_costs(plan):
+    total_cost = 0
+    for worker in plan.staff:
+        work_days = plan.get_worker_nights(worker)
+        has_weekend_shift = "Sat" in work_days or "Sun" in work_days
+        bonus = 25 if has_weekend_shift else 0
+        total_cost += worker.calculate_pay(len(work_days), bonus)
+    return total_cost
+
+
+def calculate_fairness_spread(plan):
+    """The difference between the most and the fewest nights within a role."""
+    spread = {}
+    for role in ROLE_RATES:
+        nights_per_worker = [
+            len(plan.get_worker_nights(w)) 
+            for w in plan.staff if w.role == role
+        ]
+        if nights_per_worker:
+            spread[role] = max(nights_per_worker) - min(nights_per_worker)
+    return spread
+
+
+def main():
+    staff = [
+        Worker("Amna Khan", "nurse", ["Tue"]),
+        Worker("Bilal Shah", "nurse"),
+        Worker("Celia Dar", "nurse", ["Sat", "Sun"]),
+        Worker("Dawud Mir", "doctor", ["Fri"]),
+        Worker("Esra Butt", "doctor", ["Fri", "Mon"]),
+    ]
+    plan = ShiftPlan(staff)
+    plan.fill_role_slots("nurse", 2)
+    plan.fill_role_slots("doctor")
+
+    print("\n".join(plan.get_schedule_table()))
+    
+    # Simulate swaps as per original logic
+    swap1 = plan.swap_worker(staff[0], staff[2], "Wed")
+    swap2 = plan.swap_worker(staff[3], staff[4], "Mon")
+    print("swap:", swap1, swap2)
+
+    print("Amna works", plan.get_worker_nights(staff[0]))
+    print("problems:", identify_problems(plan, 2))
+    print("fairness:", calculate_fairness_spread(plan), "busiest:", get_busiest_worker(plan))
+    print(f"costs: Rs {calculate_total_costs(plan):,}")
+
+
+if __name__ == "__main__":
+    main()

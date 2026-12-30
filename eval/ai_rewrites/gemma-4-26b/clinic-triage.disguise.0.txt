@@ -1,0 +1,172 @@
+import heapq
+import re
+
+# Baseline physiological ranges and symptom-based criticality weights
+PHYSIOLOGY_MAP = {"pulse": (50, 100), "temp": (36, 38), "oxygen": (94, 100)}
+SYMPTOM_WEIGHTS = {"chest pain": 40, "bleeding": 30, "fever": 10, "cough": 5}
+
+def calculate_symptom_impact(desc):
+    """Evaluates the severity based on keywords in the description."""
+    total = 0
+    lower_desc = desc.lower()
+    for key, val in SYMPTOM_WEIGHTS.items():
+        if key in lower_desc:
+            total += val
+    return total
+
+def extract_biometrics(raw_data):
+    """Parses string data for specific metric keys and values."""
+    extracted = {}
+    matches = re.findall(r"(\w+)=([\d.]+)", raw_data)
+    for key, val in matches:
+        if key in PHYSIOLOGY_MAP:
+            extracted[key] = float(val)
+    return extracted
+
+def get_demographic_modifier(years):
+    """Applies priority boosts for specific age demographics."""
+    if years < 5 or years >= 75:
+        return 10
+    if years >= 60:
+        return 5
+    return 0
+
+def compute_biometric_penalty(data):
+    """Calculates penalty based on how far vitals deviate from normal."""
+    penalty = 0
+    for k, v in data.items():
+        multiplier = 4 if k == "oxygen" else 1
+        diff = abs(v - (PHYSIOLOGY_MAP[k][0] if v < PHYSIOLOGY_MAP[k][0] else \
+                   (PHYSIOLOGY_MAP[k][1] if v > PHYSIOLOGY_MAP[k][1] else 0)))
+        
+        # Logic for deviation calculation
+        low, high = PHYSIOLOGY_MAP[k]
+        if v < low:
+            diff = low - v
+        elif v > high:
+            diff = v - high
+        else:
+            diff = 0
+        penalty += multiplier * diff
+    return round(penalty)
+
+def get_triage_color(val):
+    """Maps the numeric score to a color-coded urgency level."""
+    if val >= 40: return "red"
+    if val >= 20: return "orange"
+    if val >= 10: return "yellow"
+    return "green"
+
+class TriageManager:
+    """Manages patient priority using a heap-based queue."""
+    def __init__(self):
+        self.entries = []
+        self.entry_count = 0
+        self.processed_history = []
+
+    def add_patient(self, identity, age, issue, metrics=""):
+        """Registers a new person into the system with an urgency score."""
+        vitals_val = extract_biometrics(metrics)
+        bio_score = compute_biometric_penalty(vitals_val)
+        issue_score = calculate_symptom_impact(issue)
+        age_score = get_demographic_modifier(age)
+        
+        total_urgency = age_score + issue_score + bio_score
+        self.entry_count += 1
+        # Use negative score for max-heap behavior with heapq (min-heap)
+        heapq.heappush(self.entries, (-total_urgency, self.entry_count, identity))
+        return total_urgency
+
+    def remove_patient(self, identity):
+        """Removes a patient from the queue if they depart early."""
+        initial_size = len(self.entries)
+        self.entries = [e for e in self.entries if e[2] != identity]
+        heapq.heapify(self.entries)
+        return len(self.entries) < initial_size
+
+    def fetch_next(self):
+        """Retrieves the highest priority patient."""
+        if not self.entries:
+            return None
+        neg_score, _, identity = heapq.heappop(self.entries)
+        self.processed_history.append((identity, -neg_score))
+        return identity
+
+    def find_rank(self, identity):
+        """Returns the current position of a patient in the sorted queue."""
+        sorted_list = sorted(self.entries)
+        names_in_order = [item[2] for item in sorted_list]
+        try:
+            return names_in_order.index(identity) + 1
+        except ValueError:
+            return None
+
+    def display_status(self):
+        """Returns a list of strings representing the current queue view."""
+        view = []
+        for idx, (neg_s, _, name) in enumerate(sorted(self.entries), 1):
+            color = get_triage_color(-neg_s)
+            view.append(f"{idx}. {name:<8} {color}")
+        return view
+
+    def boost_urgency(self, identity, magnitude):
+        """Increases the priority score for a specific individual."""
+        updated = []
+        for neg_score, seq, name in self.entries:
+            if name == identity:
+                # Increasing urgency means making the negative score 'larger' (closer to zero)
+                # or more negative? No, higher urgency = higher score. 
+                # Original logic: score -= points. If score was 10, becomes 30 -> -30.
+                # Wait, original code: score -= points. Let's re-examine:
+                # score is calculated as (age+complaint+vitals). 
+                # To raise priority, we want the 'score' to increase.
+                # In heap, we store (-score, ...). 
+                # If original score was 10, stored as -10. 
+                # To make it higher priority (say 40), we store -40.
+                # So: new_neg_score = old_neg_score - points.
+                new_val = neg_score - magnitude
+                updated.append((new_val, seq, name))
+            else:
+                updated.append((neg_score, seq, name))
+        self.entries = updated
+        heapq.heapify(self.entries)
+
+def calc_mean(data):
+    if not data: return 0
+    return round(sum(data) / len(data), 1)
+
+def format_wait_time(pos, pace=12):
+    """Estimates time until seen based on queue position."""
+    if pos is None:
+        return "not waiting"
+    total_mins = (pos - 1) * pace
+    h, m = divmod(total_mins, 60)
+    if h > 0:
+        return f"{h} h {m:02} min"
+    return f"{m} min"
+
+def run_simulation():
+    tm = TriageManager()
+    tm.add_patient("Amna", 34, "cough and fever", "pulse=104 temp=38.9")
+    tm.add_patient("Bilal", 71, "Chest pain", "pulse=120 oxygen=91 mood=3")
+    tm.add_patient("Celia", 4, "fever", "temp=39.5")
+    tm.add_patient("Dawud", 25, "sprained ankle")
+    tm.add_patient("Esra", 80, "dizzy", "pulse=46")
+    
+    print("\n".join(tm.display_status()))
+    print("first:", tm.fetch_next())
+    
+    tm.boost_urgency("Dawud", 30)
+    
+    print("Celia waits", format_wait_time(tm.find_rank("Celia")))
+    print("left:", tm.remove_patient("Amna"), tm.remove_patient("Nobody"))
+    
+    while tm.entries:
+        print("next:", tm.fetch_next())
+        
+    print("empty:", tm.fetch_next(), format_wait_time(None), format_wait_time(8))
+    history_scores = [val[1] for val in tm.processed_history]
+    print("average score:", calc_mean(history_scores))
+
+if __name__ == "__main__":
+    run_simulation()

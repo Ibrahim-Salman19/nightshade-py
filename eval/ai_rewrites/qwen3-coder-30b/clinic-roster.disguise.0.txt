@@ -1,0 +1,148 @@
+"""Schedule night shifts for employees and validate the schedule."""
+
+from collections import Counter
+from itertools import cycle
+
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+RATE = {"nurse": 450, "doctor": 1100}
+
+
+class Employee:
+    def __init__(self, full_name, job_type, off_days=()):
+        self.full_name = full_name
+        self.job_type = job_type
+        self.off_days = set(off_days)
+
+    def calculate_compensation(self, night_count, extra_bonus=0):
+        """Twelve hours per night. The bonus is expressed as a percentage."""
+        base_pay = night_count * 12 * RATE[self.job_type]
+        return base_pay + base_pay * extra_bonus // 100
+
+    def eligible_for_work(self, day):
+        return day not in self.off_days
+
+    def get_initials(self):
+        return "".join(part[0] for part in self.full_name.split()).upper()
+
+
+class Schedule:
+    """Assigns employees to specific nights."""
+
+    def __init__(self, team):
+        self.team = team
+        self.shifts = {day: [] for day in DAYS}
+
+    def replace_worker(self, first_person, second_person, day):
+        """Replace `first_person` with `second_person`, if possible."""
+        crew = self.shifts[day]
+        if first_person not in crew or second_person in crew or not second_person.eligible_for_work(day):
+            return False
+        else:
+            crew[crew.index(first_person)] = second_person
+            return True
+
+    def display_schedule(self):
+        lines = list()
+        for day, crew in self.shifts.items():
+            names = ", ".join(e.get_initials() for e in crew) or "nobody"
+            lines.append(f"{day} | {names}")
+        return lines
+
+    def assign_worker(self, day, employee):
+        if not employee.eligible_for_work(day) or employee in self.shifts[day]:
+            return False
+        else:
+            self.shifts[day].append(employee)
+            return True
+
+    def populate_role(self, role, required=1):
+        """Cycle through employees until each night has sufficient people of the specified role."""
+        candidates = [e for e in self.team if e.job_type == role]
+        turn = cycle(candidates)
+        for day in DAYS:
+            missing = required
+            for _ in range(len(candidates)):
+                if missing == 0:
+                    break
+                elif self.assign_worker(day, next(turn)):
+                    missing -= 1
+
+    def find_gaps(self):
+        roles = sorted({e.job_type for e in self.team})
+        return [(day, r) for day in DAYS for r in roles if not count_role(self.shifts[day], r)]
+
+    def get_shift_days(self, employee):
+        return [day for day in DAYS if employee in self.shifts[day]]
+
+
+def most_active(schedule):
+    counts = Counter()
+    for crew in schedule.shifts.values():
+        counts.update(e.full_name for e in crew)
+    return counts.most_common(1)[0]
+
+
+def issues(schedule, max_nights=3):
+    found = list()
+    for employee in schedule.team:
+        run_length = consecutive_shifts(schedule.get_shift_days(employee))
+        if run_length > max_nights:
+            found.append(f"{employee.full_name}: {run_length} shifts in a row")
+    for day, role in schedule.find_gaps():
+        found.append(f"{day}: no {role}")
+    return found
+
+
+def consecutive_shifts(days):
+    """Maximum number of consecutive nights worked. Week does not wrap around."""
+    best = run = 0
+    for day in DAYS:
+        run = run + 1 if day in days else 0
+        best = max(best, run)
+    return best
+
+
+def count_role(crew, role):
+    return sum(1 for e in crew if e.job_type == role)
+
+
+def total_expense(schedule):
+    total = 0
+    for employee in schedule.team:
+        nights = schedule.get_shift_days(employee)
+        weekend = "Sat" in nights or "Sun" in nights
+        total += employee.calculate_compensation(len(nights), 25 if weekend else 0)
+    return total
+
+
+def equity_check(schedule):
+    """Difference between max and min shifts for each role."""
+    spread = {}
+    for role in RATE:
+        counts = [len(schedule.get_shift_days(e)) for e in schedule.team if e.job_type == role]
+        if counts:
+            spread[role] = max(counts) - min(counts)
+    return spread
+
+
+def main():
+    team = [
+        Employee("Amna Khan", "nurse", ["Tue"]),
+        Employee("Bilal Shah", "nurse"),
+        Employee("Celia Dar", "nurse", ["Sat", "Sun"]),
+        Employee("Dawud Mir", "doctor", ["Fri"]),
+        Employee("Esra Butt", "doctor", ["Fri", "Mon"]),
+    ]
+    schedule = Schedule(team)
+    schedule.populate_role("nurse", 2)
+    schedule.populate_role("doctor")
+    print("\n".join(schedule.display_schedule()))
+    print("swap:", schedule.replace_worker(team[0], team[2], "Wed"), schedule.replace_worker(team[3], team[4], "Mon"))
+    print("Amna works", schedule.get_shift_days(team[0]))
+    print("problems:", issues(schedule, 2))
+    print("fairness:", equity_check(schedule), "busiest:", most_active(schedule))
+    print(f"costs: Rs {total_expense(schedule):,}")
+
+
+if __name__ == "__main__":
+    main()

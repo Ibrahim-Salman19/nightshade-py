@@ -3,7 +3,7 @@
 import importlib.util
 from pathlib import Path
 
-from nightshade import detect
+from nightshade.detection import _score_files, read_files
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ai_rewrite", ROOT / "eval" / "ai_rewrite.py")
@@ -13,31 +13,62 @@ spec.loader.exec_module(ai_rewrite)
 RESULTS = list(ai_rewrite.results())
 
 
-# Detected by name only, with the original, and after the functions were sorted too.
-# This is the table in the README, misses included.
+NAMES = {"qwen3-coder-30b": "Qwen3-Coder 30B", "gemma-4-26b": "Gemma 4 26B"}
+
+# Answers of one file each. Detected by name only, with the original, and after the
+# functions were sorted too. This is the table in the README, misses included.
 TABLE = {
     ("qwen3-coder-30b", "refactor"): (2, 2, 2, 2),
-    ("qwen3-coder-30b", "disguise"): (6, 3, 6, 6),
-    ("gemma-4-26b", "refactor"): (3, 0, 3, 0),
-    ("gemma-4-26b", "disguise"): (3, 0, 1, 0),
+    ("qwen3-coder-30b", "disguise"): (11, 4, 11, 9),
+    ("gemma-4-26b", "refactor"): (8, 0, 7, 0),
+    ("gemma-4-26b", "disguise"): (8, 0, 1, 0),
 }
+# The p-values for the project of five files, all of them together.
+PROJECTS = {
+    ("qwen3-coder-30b", "disguise", 0): ("2.4e-6", "3.1e-37", "9.3e-10"),
+    ("gemma-4-26b", "refactor", 0): ("0.02", "1.7e-20", "0.51"),
+    ("gemma-4-26b", "disguise", 0): ("0.40", "1.7e-4", "1.00"),
+}
+
+
+def readme_row(*cells):
+    """The cells after these in the one row of the README that starts with them."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8").replace("*", "")
+    start = f"| {' | '.join(cells)} |"
+    (line,) = [ln for ln in readme.splitlines() if ln.strip().startswith(start)]
+    return [c.strip() for c in line.strip()[len(start) :].split("|")[:-1]]
 
 
 def test_the_readme_reports_what_the_detector_finds():
     found = {}
     for r in RESULTS:
         assert "error" not in r
+        if r["files"] > 1:
+            continue
         row = found.setdefault((r["model"], r["style"]), [0, 0, 0, 0])
         row[0] += 1
         for i, way in enumerate(ai_rewrite.WAYS, 1):
             row[i] += r[way]["detected"]
     assert {k: tuple(v) for k, v in found.items()} == TABLE
 
-    names = {"qwen3-coder-30b": "Qwen3-Coder 30B", "gemma-4-26b": "Gemma 4 26B"}
-    readme = (ROOT / "README.md").read_text(encoding="utf-8").replace("*", "")
     for (model, style), (total, *hits) in TABLE.items():
-        (line,) = [ln for ln in readme.splitlines() if f"| {names[model]} | {style} |" in ln]
-        assert [c.strip() for c in line.split("|")[4:7]] == [f"{h} of {total}" for h in hits]
+        assert readme_row(NAMES[model], style)[1:] == [f"{h} of {total}" for h in hits]
+
+
+def test_the_readme_reports_what_is_found_in_a_whole_project():
+    def short(p):
+        return f"{p:.2f}" if p >= 0.01 else f"{p:.1e}".replace("e-0", "e-")
+
+    found = {}
+    for r in RESULTS:
+        if r["files"] > 1:
+            assert r["files"] == 5
+            found[r["model"], r["style"], r["run"]] = tuple(
+                short(r[way]["p"]) for way in ai_rewrite.WAYS
+            )
+    assert found == PROJECTS
+    for (model, style, run), ps in PROJECTS.items():
+        assert readme_row(NAMES[model], f"{style}, key {run + 1}") == list(ps)
 
 
 def test_other_keys_stay_at_chance():
@@ -46,7 +77,7 @@ def test_other_keys_stay_at_chance():
         if r["files"] > 1:
             continue
         code = r["path"].read_text(encoding="utf-8")
-        original = ai_rewrite.original_of(r["program"])
-        for i in range(40):
-            ps.append(detect(code, f"unrelated-{i}", False, original)["p"])
-    assert sum(p < 0.05 for p in ps) / len(ps) < 0.08
+        evidence = read_files([(r["program"], code)], ai_rewrite.original_of(r["program"]))
+        ps += [_score_files(b"unrelated-%d" % i, evidence)[0]["p"] for i in range(200)]
+    assert sum(p < 0.05 for p in ps) / len(ps) < 0.05
+    assert sum(p < 0.001 for p in ps) / len(ps) < 0.001

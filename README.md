@@ -83,19 +83,29 @@ Each recipient's key is derived from yours, so there is still one secret to keep
 
   `--select ALL` turns on every lint rule ruff has, including those that rewrite `dict()`, `return` and `else` after `return`. The sites alone would not pass there (p = 0.03). The order of the functions does.
 - **Demo app** (`samples/demo.py`, 31 sites, 14 functions to order): the marked program's output is byte-identical. Reformat and strip leave 30 sites and all functions in order (p = 2.1e-14). Rename does too when the original is given.
-- **Rewrites by language models** (`python3 eval/ai_rewrite.py score` repeats the scoring; the answers are in `eval/ai_rewrites/`). Two open models rewrote three marked programs of 12 to 22 functions. *Refactor* is the prompt of the web app. *Disguise* tells the model to rename everything, restructure the code inside the functions and reword all text, so that nobody can tell where the program came from. Detected means p < 0.001:
+- **Rewrites by language models** (`python3 eval/ai_rewrite.py score` repeats the scoring; the answers are in `eval/ai_rewrites/`). Two open models rewrote marked programs: three of 12 to 22 functions, and a project of five files with 83 functions that shares one key. *Refactor* is the prompt of the web app. *Disguise* tells the model to rename everything, restructure the code inside the functions and reword all text, so that nobody can tell where the program came from. Detected means p < 0.001:
 
   | Model | Task | Lines kept | By name only | With `--original` | With `--original`, after the functions were also sorted |
   |---|---|---|---|---|---|
   | Qwen3-Coder 30B | refactor | 95–99% | 2 of 2 | **2 of 2** | 2 of 2 |
-  | Qwen3-Coder 30B | disguise | 36–42% | 3 of 6 | **6 of 6** | 6 of 6 |
-  | Gemma 4 26B | refactor | 46–58% | 0 of 3 | **3 of 3** | 0 of 3 |
-  | Gemma 4 26B | disguise | 14–28% | 0 of 3 | **1 of 3** | 0 of 3 |
+  | Qwen3-Coder 30B | disguise | 31–45% | 4 of 11 | **11 of 11** | 9 of 11 |
+  | Gemma 4 26B | refactor | 40–58% | 0 of 8 | **7 of 8** | 0 of 8 |
+  | Gemma 4 26B | disguise | 14–28% | 0 of 8 | **1 of 8** | 0 of 8 |
 
+  Each file is scored on its own there. This is the project of five files as a whole, as p-values:
+
+  | Model | Task | By name only | With `--original` | With `--original`, after the functions were also sorted |
+  |---|---|---|---|---|
+  | Qwen3-Coder 30B | disguise, key 1 | 2.4e-6 | **3.1e-37** | 9.3e-10 |
+  | Gemma 4 26B | refactor, key 1 | 0.02 | **1.7e-20** | 0.51 |
+  | Gemma 4 26B | disguise, key 1 | 0.40 | **1.7e-4** | 1.00 |
+
+  - More code helps. None of the five files that Gemma disguised is found alone, but together they are.
   - Without the original, a rewrite usually hides the mark. Keep your source and pass it.
-  - Gemma respells most of the code, so its refactorings are found by the order of the functions alone. In the two disguises that were missed, it also moved functions (p = 0.05 and 0.02).
-  - The site comparison was designed while looking at Qwen's answers. Gemma's were scored afterwards and changed nothing in it.
-  - This is a small test: 14 answers, three programs, no commercial model. A larger code base gives more evidence, and a stronger model may leave less.
+  - Gemma respells most of the code, so what is found there is mostly the order of the functions. It moves functions too when it disguises a program, and if somebody sorts them as well, nothing is left.
+  - The detector was developed while looking at the 14 answers for the three small programs. The 15 for the project were scored once, after it was finished, and changed nothing in it. In 6,000 scans of the rewritten projects with unrelated keys, none reaches p < 0.001.
+  - Do the rewrites still work? The marked copies print exactly what the originals print. Of the 24 answers for programs that print anything, 12 still do (`python3 eval/ai_rewrite.py run`): 11 of Gemma's 14 and 1 of Qwen's 10. Qwen mostly reworded the printed text, and one of its programs crashes.
+  - This is a small test: 29 answers, four programs, no commercial model. A stronger model may leave less.
 - **Gemini.** The rewrite in the web app was last measured with the first version, before the order of functions carried a mark: 10 runs with `gemini-3.5-flash` left 15 or 16 of 23 to 24 sites matching, which is **not detected**. It has not been measured since. The app shows what it gets.
 
 ## Run it
