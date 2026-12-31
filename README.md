@@ -195,4 +195,4 @@ Site ids, function ids and ranks are a storage format. `tests/test_format.py` an
 - **Use a random key.** A short key can be guessed from its commitment. `nightshade keygen` makes a 256-bit one. Keys over 64 bytes are refused for marking, because HMAC would reduce them to the very hash you publish.
 - **Behaviour means what the program computes.** Code that inspects itself (its own source text, line numbers, bytecode, or the order of `locals()` and `vars()`) can see the difference. Linters may too: rules such as ruff's `C408` or `RET505` prefer one of the two spellings.
 
-Built at UET Taxila Hack Day 2026.
+Built at UET Taxila Hack Day 2026. Free to use under the [MIT license](LICENSE).

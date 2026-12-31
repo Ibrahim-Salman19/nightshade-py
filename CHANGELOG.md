@@ -27,6 +27,7 @@ First release meant for real use. Site ids are unchanged, so code marked with th
 - Python API: `nightshade.embed`, `detect`, `detect_many`, `trace`, `Original`, `equivalent`, `commitment`, `recipient_key`, `generate_key`. Typed.
 - Web API: rate limits, a limit on Gemini use, JSON-only requests, a content security policy and generic messages for internal errors.
 - Tests for every rewrite, the statistics, the command line, the API and the id format, plus random-program checks and a script that runs CPython's own test suite on a marked standard library. CI on Python 3.10 to 3.14, and on Windows and macOS.
+- An MIT license.
 
 ### Changed
 
