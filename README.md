@@ -170,6 +170,8 @@ The built-in limits are kept in memory, and Vercel may run several instances. Se
 vercel firewall rules add "Rate limit API" \
   --condition '{"type":"path","op":"pre","value":"/api"}' \
   --action rate_limit --rate-limit-window 60 --rate-limit-requests 60 --rate-limit-keys ip --yes
+vercel firewall diff      # the rule is only a draft so far
+vercel firewall publish   # now it is in force
 ```
 
 ### Development
