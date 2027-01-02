@@ -1,0 +1,144 @@
+import datetime
+
+# Configuration for service levies and insurance coverage percentages
+LEVY_RATES = {"visit": 0, "lab": 5, "drug": 17}
+COVERAGE_MAP = {"StateLife": 80, "Jubilee": 60}
+
+def calculate_levy(category, base_val):
+    """Determines the tax amount based on service type."""
+    if category not in LEVY_RATES:
+        raise ValueError(f"Invalid category: {category}")
+    return round(base_val * LEVY_RATES[category] / 100, 2)
+
+def get_coverage_amount(provider, total_sum):
+    """Calculates the portion of the bill covered by insurance providers."""
+    if provider in COVERAGE_MAP:
+        return round(total_sum * COVERAGE_MAP[provider] / 100, 2)
+    return 0.0
+
+def format_currency(val):
+    """Converts numeric values into a standard currency string format."""
+    prefix = "-" if val < 0 else ""
+    return f"{prefix}Rs {abs(val):,.2f}"
+
+class BillingRecord:
+    """Represents a single patient billing statement."""
+    registry_id = 0
+
+    def __init__(self, client_name, date_issued, insurance_entity=None):
+        BillingRecord.registry_id += 1
+        self.id = BillingRecord.registry_id
+        self.client = client_name
+        self.date = date_issued
+        self.insurance = insurance_entity
+        self.entries = []
+        self.transactions = []
+
+    def get_total_paid(self):
+        return sum(t[1] for t in self.transactions)
+
+    def get_remaining_due(self):
+        diff = self.get_patient_liability() - self.get_total_paid()
+        return round(diff, 2)
+
+    def is_past_due(self, current_date, threshold=30):
+        """Checks if the balance is outstanding and exceeds the grace period."""
+        if self.get_remaining_due() <= 0:
+            return False
+        days_passed = (current_date - self.date).days
+        return days_passed > threshold
+
+    def get_patient_liability(self):
+        """Calculates what the individual must pay after insurance."""
+        grand_total = self.get_gross_sum()
+        reduction = get_coverage_amount(self.insurance, grand_total)
+        return grand_total - reduction
+
+    def get_gross_sum(self):
+        """Sums up all line items including their respective levies."""
+        return sum(item[2] + item[3] for item in self.entries)
+
+    def append_entry(self, service_type, description, cost):
+        """Adds a new service entry to the record."""
+        if cost <= 0:
+            raise ValueError("Cost must be greater than zero")
+        tax_amt = calculate_levy(service_type, cost)
+        self.entries.append((service_type, description, cost, tax_amt))
+        return self
+
+    def record_settlement(self, settlement_date, amount_paid):
+        """Logs a payment and returns any excess funds."""
+        overage = 0.0
+        if amount_paid > self.get_remaining_due():
+            overage = amount_paid - self.get_remaining_due()
+            amount_paid = self.get_remaining_due()
+        self.transactions.append((settlement_date, amount_paid))
+        return round(overage, 2)
+
+def get_top_debtors(records, limit=2):
+    """Retrieves a list of the highest outstanding balances."""
+    active_debts = [r for r in records if r.get_remaining_due() > 0]
+    active_debts.sort(key=lambda x: (-x.get_remaining_due(), x.client))
+    return [(d.client, d.get_remaining_due()) for d in active_debts[:limit]]
+
+def generate_alert(record, reference_date):
+    """Creates a text warning based on how many days the payment is late."""
+    days_late = (reference_date - record.date).days - 30
+    if days_late > 60:
+        msg = "Final notice"
+    elif days_late > 30:
+        msg = "Second reminder"
+    else:
+        msg = "Reminder"
+    return f"{msg}: {record.client}, please pay {format_currency(record.get_remaining_due())} ({days_late} days late)"
+
+def display_statement(record):
+    """Prints a formatted view of the billing record."""
+    print(f"Invoice {record.id:03} for {record.client}, {record.date}")
+    for cat, desc, val, levy in record.entries:
+        tax_str = f" + {format_currency(levy)} tax" if levy != 0 else ""
+        print(f"  {cat:<6}{desc:<18}{format_currency(val):>14}{tax_str}")
+    print(f"  total {format_currency(record.get_gross_sum())}, patient owes {format_currency(record.get_remaining_due())}")
+
+def calculate_monthly_revenue(records):
+    """Aggregates total payments by year-month string."""
+    ledger = {}
+    for r in records:
+        for dt, amt in r.transactions:
+            m_key = dt.strftime("%Y-%m")
+            if m_key not in ledger:
+                ledger[m_key] = []
+            ledger[m_key].append(amt)
+    return {k: round(sum(v), 2) for k, v in sorted(ledger.items())}
+
+def main():
+    # Setup test data
+    rec1 = BillingRecord("Amna", datetime.date(2026, 1, 5), "StateLife")
+    rec1.append_entry("visit", "consultation", 2500).append_entry("lab", "blood count", 1200)
+    
+    rec2 = BillingRecord("Bilal", datetime.date(2026, 1, 20))
+    rec2.append_entry("drug", "antibiotic", 640.5).append_entry("visit", "follow-up", 1500)
+    
+    rec3 = BillingRecord("Celia", datetime.date(2026, 3, 1), "Unknown")
+    rec3.append_entry("lab", "x-ray", 3000)
+
+    all_records = [rec1, rec2, rec3]
+
+    # Process payments and display results
+    print("change:", format_currency(rec1.record_settlement(datetime.date(2026, 1, 9), 1000)))
+    rec2.record_settlement(datetime.date(2026, 2, 2), 500)
+
+    for r in all_records:
+        display_statement(r)
+
+    # Check for overdue statuses
+    now = datetime.date(2026, 4, 10)
+    for r in all_records:
+        if r.is_past_due(now):
+            print(generate_alert(r, now))
+
+    print(calculate_monthly_revenue(all_records))
+    print(get_top_debtors(all_records))
+
+if __name__ == "__main__":
+    main()

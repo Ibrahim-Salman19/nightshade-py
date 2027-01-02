@@ -1,0 +1,164 @@
+import heapq
+import re
+
+# Threshold constants for physiological metrics
+HEALTH_LIMITS = {
+    "pulse": (50, 100), 
+    "temp": (36, 38), 
+    "oxygen": (94, 100)
+}
+
+# Weighting for specific symptom keywords
+SYMPTOM_WEIGHTS = {"chest pain": 40, "bleeding": 30, "fever": 10, "cough": 5}
+
+def get_symptom_impact(text):
+    """Calculates a numerical value based on reported symptoms."""
+    total = 0
+    normalized_text = text.lower()
+    for symptom, weight in SYMPTOM_WEIGHTS.items():
+        if symptom in normalized_text:
+            total += weight
+    return total
+
+def calculate_deviation(metric, val):
+    """Finds how far a value is from the healthy range."""
+    min_val, max_val = HEALTH_LIMITS[metric]
+    if val < min_val:
+        return min_val - val
+    elif val > max_val:
+        return val - max_val
+    return 0
+
+def compute_vitals_penalty(data):
+    """Aggregates deviations from normal vital signs."""
+    penalty = 0
+    for key, value in data.items():
+        # Oxygen is prioritized with a higher multiplier
+        multiplier = 4 if key == "oxygen" else 1
+        penalty += multiplier * calculate_deviation(key, value)
+    return round(penalty)
+
+def extract_metrics(raw_string):
+    """Uses regex to convert string patterns into a dictionary."""
+    extracted = {}
+    pattern = r"(\w+)=([\d.]+)"
+    matches = re.findall(pattern, raw_string)
+    for key, val in matches:
+        if key in HEALTH_LIMITS:
+            extracted[key] = float(val)
+    return extracted
+
+def get_triage_color(score):
+    """Maps a numerical score to a priority color category."""
+    if score >= 40: return "red"
+    if score >= 20: return "orange"
+    if score >= 10: return "yellow"
+    return "green"
+
+def get_demographic_modifier(age):
+    """Adjusts priority based on age-related vulnerability."""
+    if age < 5 or age >= 75:
+        return 10
+    if age >= 60:
+        return 5
+    return 0
+
+class PatientRegistry:
+    """Manages a prioritized list of patients waiting for attention."""
+
+    def __init__(self):
+        self.entries = []
+        self.entry_count = 0
+        self.history = []
+
+    def remove_patient(self, target_name):
+        """Removes a person from the queue if they depart early."""
+        initial_size = len(self.entries)
+        # Rebuild list excluding the specific name
+        self.entries = [e for e in self.entries if e[2] != target_name]
+        heapq.heapify(self.entries)
+        return len(self.entries) < initial_size
+
+    def add_patient(self, name, age, reason, stats=""):
+        """Calculates priority and adds a new patient to the system."""
+        v = extract_metrics(stats)
+        val = get_demographic_modifier(age) + get_symptom_impact(reason) + compute_vitals_penalty(v)
+        self.entry_count += 1
+        # Use negative score for max-heap behavior via heapq min-heap
+        heapq.heappush(self.entries, (-val, self.entry_count, name))
+        return val
+
+    def find_rank(self, target_name):
+        """Returns the 1-based position of a patient in the sorted list."""
+        sorted_list = sorted(self.entries)
+        names_only = [item[2] for item in sorted_list]
+        try:
+            return names_only.index(target_name) + 1
+        except ValueError:
+            return None
+
+    def display_status(self):
+        """Generates the formatted list for the waiting room monitor."""
+        view = []
+        sorted_data = sorted(self.entries)
+        for i, (neg_score, _, name) in enumerate(sorted_data, 1):
+            color = get_triage_color(-neg_score)
+            view.append(f"{i}. {name:<8} {color}")
+        return view
+
+    def pop_next(self):
+        """Retrieves the highest priority patient."""
+        if not self.entries:
+            return None
+        priority_val, _, name = heapq.heappop(self.entries)
+        self.history.append((name, -priority_val))
+        return name
+
+    def bump_priority(self, name, increment):
+        """Increases the urgency score for an existing patient."""
+        updated = []
+        for p_score, idx, p_name in self.entries:
+            if p_name == name:
+                p_score -= increment
+            updated.append((p_score, idx, p_name))
+        self.entries = updated
+        heapq.heapify(self.entries)
+
+def calc_mean(nums):
+    """Computes the average of a list of numbers."""
+    return round(sum(nums) / len(nums), 1) if nums else 0
+
+def format_wait_time(pos, interval=12):
+    """Estimates time until service based on position and interval."""
+    if pos is None:
+        return "not waiting"
+    total_mins = (pos - 1) * interval
+    h, m = divmod(total_mins, 60)
+    if h > 0:
+        return f"{h} h {m:02} min"
+    return f"{m} min"
+
+def run_simulation():
+    registry = PatientRegistry()
+    registry.add_patient("Amna", 34, "cough and fever", "pulse=104 temp=38.9")
+    registry.add_patient("Bilal", 71, "Chest pain", "pulse=120 oxygen=91 mood=3")
+    registry.add_patient("Celia", 4, "fever", "temp=39.5")
+    registry.add_patient("Dawud", 25, "sprained ankle")
+    registry.add_patient("Esra", 80, "dizzy", "pulse=46")
+
+    print("\n".join(registry.display_status()))
+    print("first:", registry.pop_next())
+    
+    registry.bump_priority("Dawud", 30)
+    
+    print("Celia waits", format_wait_time(registry.find_rank("Celia")))
+    print("left:", registry.remove_patient("Amna"), registry.remove_patient("Nobody"))
+    
+    while registry.entries:
+        print("next:", registry.pop_next())
+        
+    print("empty:", registry.pop_next(), format_wait_time(None), format_wait_time(8))
+    print("average score:", calc_mean([s[1] for s in registry.history]))
+
+if __name__ == "__main__":
+    run_simulation()

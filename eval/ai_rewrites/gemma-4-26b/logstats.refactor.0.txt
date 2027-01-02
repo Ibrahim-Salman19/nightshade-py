@@ -1,0 +1,140 @@
+"""Summarise web server access logs from the command line."""
+
+import re
+import sys
+from collections import Counter, defaultdict
+
+
+LOG_PATTERN = re.compile(r'(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d{3}) (\d+|-)')
+
+
+def format_human_size(size):
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def get_traffic_by_hour(entries):
+    hourly_traffic = defaultdict(int)
+    for entry in entries:
+        hourly_traffic[entry["hour"]] += entry["size"]
+    return dict(sorted(hourly_traffic.items()))
+
+
+def calculate_error_rate(entries):
+    """Share of requests that ended in a 4xx or 5xx status."""
+    if not entries:
+        return 0.0
+    failed_count = sum(1 for entry in entries if entry["status"] >= 400)
+    return failed_count / len(entries)
+
+
+def parse_log_line(line):
+    """One log line as a dict, or None if it is not in the common format."""
+    match = LOG_PATTERN.match(line)
+    if match is None:
+        return None
+
+    host, timestamp, method, path, status, size_str = match.groups()
+    # Extract hour from timestamp string (e.g., "10/Oct/2009:13:57:31 +0000")
+    hour = timestamp.split(":")[1]
+
+    return {
+        "host": host,
+        "hour": hour,
+        "method": method,
+        "path": path,
+        "status": int(status),
+        "size": int(size_str) if size_str != "-" else 0,
+    }
+
+
+def get_top_pages(entries, limit=10):
+    counts = Counter()
+    for entry in entries:
+        if entry["method"] in ["GET", "HEAD"] and entry["status"] < 400:
+            path_without_query = strip_query(entry["path"])
+            counts[path_without_query] += 1
+    return counts.most_common(limit)
+
+
+def read_log_entries(handle):
+    skipped_count = 0
+    entries = []
+    for line in handle:
+        entry = parse_log_line(line)
+        if entry is None:
+            skipped_count += 1
+        else:
+            entries.append(entry)
+    return entries, skipped_count
+
+
+def get_busiest_hosts(entries, limit=5):
+    host_counts = Counter(entry["host"] for entry in entries)
+    # Sort by frequency descending, then by host name ascending
+    sorted_hosts = sorted(host_counts.items(), key=lambda item: (-item[1], item[0]))
+    return sorted_hosts[:limit]
+
+
+def get_broken_links(entries):
+    found_404s = {strip_query(entry["path"]) for entry in entries if entry["status"] == 404}
+    return sorted(list(found_404s))
+
+
+def generate_bar_chart(value, max_value, width=30):
+    if max_value == 0:
+        return ""
+    return "#" * round(width * value / max_value)
+
+
+def strip_query(path):
+    return path.split("?", 1)[0]
+
+
+def print_report(entries, skipped, out=sys.stdout):
+    print(f"{len(entries)} requests, {skipped} lines skipped", file=out)
+    print(f"error rate: {calculate_error_rate(entries):.1%}", file=out)
+
+    print("\nTop pages", file=out)
+    for path, count in get_top_pages(entries):
+        print(f"  {count:6} {path}", file=out)
+
+    hourly_traffic = get_traffic_by_hour(entries)
+    max_traffic = max(hourly_traffic.values(), default=0)
+    print("\nTraffic by hour", file=out)
+    for hour, size in hourly_traffic.items():
+        bar = generate_bar_chart(size, max_traffic)
+        human_size = format_human_size(size)
+        print(f"  {hour} {bar:30} {human_size}", file=out)
+
+    broken_links = get_broken_links(entries)
+    if broken_links:
+        print("\nBroken links", file=out)
+        for path in broken_links:
+            print(f"  {path}", file=out)
+    else:
+        print("\nNo broken links", file=out)
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if not args:
+        print("usage: logstats.py LOGFILE", file=sys.stderr)
+        return 2
+
+    try:
+        with open(args[0], encoding="utf-8", errors="replace") as handle:
+            entries, skipped = read_log_entries(handle)
+        print_report(entries, skipped)
+    except OSError as e:
+        print(f"Error reading file: {e}", file=sys.stderr)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

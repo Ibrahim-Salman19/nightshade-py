@@ -1,0 +1,164 @@
+"""Module for managing medical billing, collections, and financial reporting."""
+
+from datetime import date
+
+# Configuration for service levies and insurance coverage percentages
+LEVY_RATES = {"visit": 0, "lab": 5, "drug": 17}
+COVERAGE = {"StateLife": 80, "Jubilee": 60}
+
+
+def calculate_levy(category, base_val):
+    """Computes the tax amount for a specific service category."""
+    if category not in LEVY_RATES:
+        raise ValueError(f"Invalid category: {category}")
+    return round((base_val * LEVY_RATES[category]) / 100, 2)
+
+
+def get_insurance_contribution(provider, total_sum):
+    """Determines the portion of the bill covered by the insurance provider."""
+    rate = COVERAGE.get(provider, 0)
+    return round((total_sum * rate) / 100, 2)
+
+
+def format_currency(val):
+    """Converts a numeric value into a formatted currency string (Rs)."""
+    prefix = "-" if val < 0 else ""
+    return f"{prefix}Rs {abs(val):,.2f}"
+
+
+class BillingRecord:
+    """Represents an individual patient's medical bill and payment history."""
+    _id_counter = 0
+
+    def __init__(self, client_name, date_issued, insurance_co=None):
+        BillingRecord._id_counter += 1
+        self.record_id = BillingRecord._id_counter
+        self.client_name = client_name
+        self.date_issued = date_issued
+        self.insurance_co = insurance_co
+        self.entries = []
+        self.settlements = []
+
+    def get_gross_total(self):
+        """Calculates the sum of all line items including levies."""
+        return sum(item[2] + item[3] for item in self.entries)
+
+    def get_remaining_balance(self):
+        """Calculates how much is still owed after payments."""
+        diff = self.get_patient_portion() - self.get_total_paid()
+        return round(diff, 2)
+
+    def apply_payment(self, payment_date, amount_to_pay):
+        """Processes a payment and returns any excess funds returned to the client."""
+        excess = 0.0
+        current_due = self.get_remaining_balance()
+        
+        if amount_to_pay > current_due:
+            excess = amount_to_pay - current_due
+            amount_to_pay = current_due
+            
+        self.settlements.append((payment_date, amount_to_pay))
+        return round(excess, 2)
+
+    def get_total_paid(self):
+        """Sum of all processed payments."""
+        return sum(amt for _, amt in self.settlements)
+
+    def check_overdue_status(self, current_date, grace_period=30):
+        """Checks if the bill is past its due date."""
+        if self.get_remaining_balance() <= 0:
+            return False
+        days_passed = (current_date - self.date_issued).days
+        return days_passed > grace_period
+
+    def add_entry(self, category, description, cost):
+        """Appends a new service line to the record."""
+        if cost <= 0:
+            raise ValueError("Cost must be positive")
+        levy = calculate_levy(category, cost)
+        self.entries.append((category, description, cost, levy))
+        return self
+
+    def get_patient_portion(self):
+        """Total amount expected from the patient after insurance."""
+        grand_total = self.get_gross_total()
+        reduction = get_insurance_contribution(self.insurance_co, grand_total)
+        return grand_total - reduction
+
+
+def generate_reminder_text(record, today):
+    """Produces a notification message for unpaid bills."""
+    days_late = (today - record.date_issued).days - 30
+    if days_late > 60:
+        msg_type = "Final notice"
+    elif days_late <= 30:
+        msg_type = "Reminder"
+    else:
+        msg_type = "Second reminder"
+    return f"{msg_type}: {record.client_name}, please pay {format_currency(record.get_remaining_balance())} ({days_late} days late)"
+
+
+def aggregate_monthly_income(all_records):
+    """Groups total payments by year-month for financial reporting."""
+    report = {}
+    for rec in all_records:
+        for p_date, amt in rec.settlements:
+            m_key = p_date.strftime("%Y-%m")
+            if m_key not in report:
+                report[m_key] = []
+            report[m_key].append(amt)
+    
+    sorted_keys = sorted(report.keys())
+    return {k: round(sum(report[k]), 2) for k in sorted_keys}
+
+
+def list_top_debtors(all_records, limit=2):
+    """Returns a list of the highest outstanding balances."""
+    active_debts = [r for r in all_records if r.get_remaining_balance() > 0]
+    active_debts.sort(key=lambda x: (-x.get_remaining_balance(), x.client_name))
+    return [(d.client_name, d.get_remaining_balance()) for d in active_debts[:limit]]
+
+
+def display_bill_details(rec):
+    """Prints a formatted summary of the billing record."""
+    print(f"Invoice {rec.record_id:03} for {rec.client_name}, {rec.date_issued}")
+    for cat, desc, val, tax in rec.entries:
+        tax_str = f" + {format_currency(tax)} tax" if tax != 0 else ""
+        print(f"  {cat:<6}{desc:<18}{format_currency(val):>14}{tax_str}")
+    print(f"  total {format_currency(rec.get_gross_total())}, patient owes {format_currency(rec.get_remaining_balance())}")
+
+
+def run_app():
+    """Main execution logic."""
+    # Setup data
+    r1 = BillingRecord("Amna", date(2026, 1, 5), "StateLife")
+    r1.add_entry("visit", "consultation", 2500).add_entry("lab", "blood count", 1200)
+    
+    r2 = BillingRecord("Bilal", date(2026, 1, 20))
+    r2.add_entry("drug", "antibiotic", 640.5).add_entry("visit", "follow-up", 1500)
+    
+    r3 = BillingRecord("Celia", date(2026, 3, 1), "Unknown")
+    r3.add_entry("lab", "x-ray", 3000)
+    
+    collection = [r1, r2, r3]
+
+    # Process payments and display results
+    print("change:", format_currency(r1.apply_payment(date(2026, 1, 9), 1000)))
+    r2.apply_payment(date(2026, 2, 2), 500)
+
+    for item in collection:
+        display_bill_details(item)
+
+    # Check for overdue notices
+    ref_date = date(2026, 4, 10)
+    for item in collection:
+        if item.check_overdue_status(ref_date):
+            print(generate_reminder_text(item, ref_date))
+
+    # Reporting
+    print(aggregate_monthly_income(collection))
+    print(list_top_debtors(collection))
+
+
+if __name__ == "__main__":
+    run_app()

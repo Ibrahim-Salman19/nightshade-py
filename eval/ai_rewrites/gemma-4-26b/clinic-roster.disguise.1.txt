@@ -1,0 +1,173 @@
+from collections import Counter
+from itertools import cycle
+
+WEEK_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+SALARY_MAP = {"nurse": 450, "doctor": 1100}
+
+
+class Employee:
+    def __init__(self, full_name, job_title, unavailable_days=None):
+        self.full_name = full_name
+        self.job_title = job_title
+        self.off_days = set(unavailable_days) if unavailable_days else set()
+
+    def get_short_id(self):
+        """Generates uppercase initials from the name."""
+        return "".join(n[0] for n in self.full_name.split()).upper()
+
+    def is_available(self, date_str):
+        return date_str not in self.off_days
+
+    def calculate_earnings(self, shift_count, extra_percent=0):
+        """Calculates total pay based on 12-hour shifts."""
+        base_amt = shift_count * 12 * SALARY_MAP[self.job_title]
+        return base_amt + (base_amt * extra_percent // 100)
+
+
+class Schedule:
+    """Manages the distribution of night duties across the week."""
+
+    def __init__(self, roster_members):
+        self.roster = roster_members
+        self.calendar = {k: [] for k in WEEK_LABELS}
+
+    def populate(self, position, qty=1):
+        """Assigns staff to slots by cycling through available people."""
+        eligible = [e for e in self.roster if e.job_title == position]
+        iterator = cycle(eligible)
+        for day in WEEK_LABELS:
+            remaining = qty
+            for _ in range(len(eligible)):
+                if remaining <= 0:
+                    break
+                if self._add_to_shift(day, next(iterator)):
+                    remaining -= 1
+
+    def show_schedule(self):
+        """Returns a list of formatted strings representing the roster."""
+        output = []
+        for day in WEEK_LABELS:
+            members = self.calendar[day]
+            if not members:
+                label = "nobody"
+            else:
+                label = ", ".join(m.get_short_id() for m in members)
+            output.append(f"{day} | {label}")
+        return output
+
+    def substitute(self, original, replacement, day):
+        """Attempts to replace one worker with another on a specific night."""
+        current_crew = self.calendar[day]
+        if original not in current_crew or replacement in current_crew:
+            return False
+        if not replacement.is_available(day):
+            return False
+        
+        idx = current_crew.index(original)
+        current_crew[idx] = replacement
+        return True
+
+    def get_active_days(self, person):
+        """Returns all days this specific person is scheduled."""
+        return [d for d in WEEK_LABELS if person in self.calendar[d]]
+
+    def find_missing_roles(self):
+        """Identifies days where specific roles are not present."""
+        all_roles = sorted({e.job_title for e in self.roster})
+        voids = []
+        for d in WEEK_LABELS:
+            for r in all_roles:
+                if not any(m.job_title == r for m in self.calendar[d]):
+                    voids.append((d, r))
+        return voids
+
+    def _add_to_shift(self, day, person):
+        if person.is_available(day) and person not in self.calendar[day]:
+            self.calendar[day].append(person)
+            return True
+        return False
+
+
+def calculate_variance(sched):
+    """Measures the gap between maximum and minimum shifts per role."""
+    metrics = {}
+    for pos, rate in SALARY_MAP.items():
+        counts = [len(sched.get_active_days(p)) for p in sched.roster if p.job_title == pos]
+        if counts:
+            metrics[pos] = max(counts) - min(counts)
+    return metrics
+
+
+def get_max_streak(dates):
+    """Finds the longest consecutive sequence of scheduled days."""
+    top_streak = current_streak = 0
+    for d in WEEK_LABELS:
+        if d in dates:
+            current_streak += 1
+        else:
+            current_streak = 0
+        if current_streak > top_streak:
+            top_streak = current_streak
+    return top_streak
+
+
+def get_total_expenditure(sched):
+    """Sums the total wages for all staff members."""
+    grand_total = 0
+    for member in sched.roster:
+        days = sched.get_active_days(member)
+        has_weekend = any(d in ["Sat", "Sun"] for d in days)
+        bonus_rate = 25 if has_weekend else 0
+        grand_total += member.calculate_earnings(len(days), bonus_rate)
+    return grand_total
+
+
+def get_top_worker(sched):
+    """Identifies the person with the most scheduled shifts."""
+    name_freq = Counter()
+    for crew in sched.calendar.values():
+        for worker in crew:
+            name_freq[worker.full_name] += 1
+    return name_freq.most_common(1)[0]
+
+
+def validate_schedule(sched, threshold=3):
+    """Checks for consecutive work streaks or missing staff roles."""
+    errors = []
+    for member in sched.roster:
+        streak = get_max_streak(sched.get_active_days(member))
+        if streak > threshold:
+            errors.append(f"{member.full_name}: {streak} nights in a row")
+    
+    for day, role in sched.find_missing_roles():
+        errors.append(f"{day}: no {role}")
+    return errors
+
+
+def run_system():
+    employees = [
+        Employee("Amna Khan", "nurse", ["Tue"]),
+        Employee("Bilal Shah", "nurse"),
+        Employee("Celia Dar", "nurse", ["Sat", "Sun"]),
+        Employee("Dawud Mir", "doctor", ["Fri"]),
+        Employee("Esra Butt", "doctor", ["Fri", "Mon"]),
+    ]
+    
+    manager = Schedule(employees)
+    manager.populate("nurse", 2)
+    manager.populate("doctor")
+    
+    print("\n".join(manager.show_schedule()))
+    
+    res1 = manager.substitute(employees[0], employees[2], "Wed")
+    res2 = manager.substitute(employees[3], employees[4], "Mon")
+    print("swap:", res1, res2)
+    
+    print("Amna works", manager.get_active_days(employees[0]))
+    print("problems:", validate_schedule(manager, 2))
+    print("fairness:", calculate_variance(manager), "busiest:", get_top_worker(manager))
+    print(f"costs: Rs {get_total_expenditure(manager):,}")
+
+
+if __name__ == "__main__":
+    run_system()

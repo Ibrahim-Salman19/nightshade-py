@@ -1,0 +1,125 @@
+import sys
+import re
+
+# Regex pattern to capture log components: host, timestamp, method, url, status, and bytes
+LOG_PATTERN = re.compile(r'^(\S+) \S+ \S+ \[(.*?)\] "(\S+) (\S+) [^"]*" (\d{3}) (\d+|-)')
+
+def format_bytes(val):
+    """Convert a numeric byte count into a human-readable string."""
+    scales = ["B", "KB", "MB", "GB"]
+    for i, unit in enumerate(scales):
+        if val < 1024:
+            return f"{val:.0f} {unit}" if i == 0 else f"{val:.1f} {unit}"
+        val /= 1024
+    return f"{val:.1f} TB"
+
+def get_top_urls(data, n=10):
+    """Identify the most frequently accessed paths for successful GET/HEAD requests."""
+    freq = {}
+    for item in data:
+        # Filter for successful retrieval methods and status codes under 400
+        if item['verb'] in ('GET', 'HEAD') and item['code'] < 400:
+            clean_path = item['uri'].split('?')[0]
+            freq[clean_path] = freq.get(clean_path, 0) + 1
+    
+    # Sort by frequency descending
+    sorted_items = sorted(freq.items(), key=lambda x: (-x[1], x[0]))
+    return sorted_items[:n]
+
+def get_hourly_volume(data):
+    """Aggregate total bytes transferred per hour."""
+    vol = {}
+    for item in data:
+        h = item['time_hour']
+        vol[h] = vol.get(h, 0) + item['bytes']
+    return dict(sorted(vol.items()))
+
+def calculate_failure_ratio(data):
+    """Calculate the percentage of requests resulting in 4xx or 5xx errors."""
+    if not data:
+        return 0.0
+    errs = sum(1 for d in data if d['code'] >= 400)
+    return errs / len(data)
+
+def extract_log_info(raw_line):
+    """Parse a single line of text into a structured dictionary."""
+    match = LOG_PATTERN.match(raw_line)
+    if not match:
+        return None
+    
+    parts = match.groups()
+    # parts index: 0=host, 1=timestamp, 2=method, 3=path, 4=status, 5=size
+    byte_val = parts[5]
+    
+    return {
+        'ip': parts[0],
+        'time_hour': parts[1].split(':')[1],
+        'verb': parts[2],
+        'uri': parts[3],
+        'code': int(parts[4]),
+        'bytes': int(byte_val) if byte_val != '-' else 0
+    }
+
+def find_dead_links(data):
+    """Collect all unique paths that returned a 404 status."""
+    missing = {item['uri'].split('?')[0] for item in data if item['code'] == 404}
+    return sorted(list(missing))
+
+def generate_visual_bar(current, max_val, length=30):
+    """Create a text-based bar proportional to the maximum value."""
+    if max_val == 0:
+        return ""
+    num_hashes = round(length * (current / max_val))
+    return "#" * num_hashes
+
+def process_log_file(path):
+    """Main logic for reading and analyzing the log file."""
+    records = []
+    missed_lines = 0
+    
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            for line in f:
+                parsed = extract_log_info(line)
+                if parsed:
+                    records.append(parsed)
+                else:
+                    missed_lines += 1
+    except FileNotFoundError:
+        return None, None
+
+    # Output Summary
+    print(f"{len(records)} requests, {missed_lines} lines skipped")
+    print(f"error rate: {calculate_failure_ratio(records):.1%}")
+
+    print("\nTop pages")
+    for url, count in get_top_urls(records):
+        print(f"  {count:6} {url}")
+
+    print("\nTraffic by hour")
+    hourly_data = get_hourly_volume(records)
+    peak_traffic = max(hourly_data.values(), default=0)
+    for hr, amount in hourly_data.items():
+        viz = generate_visual_bar(amount, peak_traffic)
+        print(f"  {hr} {viz:30} {format_bytes(amount)}")
+
+    dead_links = find_dead_links(records)
+    if dead_links:
+        print("\nBroken links")
+        for link in dead_links:
+            print(f"  {link}")
+    else:
+        print("\nNo broken links")
+
+def run():
+    """Entry point for the script."""
+    if len(sys.argv) < 2:
+        sys.stderr.write("usage: logstats.py LOGFILE\n")
+        return 1
+    
+    target_file = sys.argv[1]
+    process_log_file(target_file)
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(run())

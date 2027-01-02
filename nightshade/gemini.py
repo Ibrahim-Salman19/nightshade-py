@@ -3,11 +3,13 @@
 This is used only to test whether the provenance fingerprint survives an AI
 rewrite. The prompt asks for an ordinary clean-up refactor.
 """
+
 from __future__ import annotations
 
 import os
 import re
 import time
+from typing import Any
 
 TIMEOUT_S = 40.0  # whole attack, inside Vercel's 60 s function limit
 ATTEMPT_S = 18.0  # one model; a slow model must leave time for the next
@@ -23,8 +25,13 @@ _AVOID = ("tts", "image", "live", "embed", "lite", "audio", "vision", "thinking"
 _chosen_model: str | None = None
 
 
+class GeminiError(RuntimeError):
+    """Gemini could not be used. The message is safe to show to users."""
+
+
 class BudgetExceeded(TimeoutError):
     """The whole attack ran out of time (distinct from one slow HTTP call)."""
+
 
 PROMPT = """You are a senior Python engineer doing a code-quality pass.
 
@@ -61,7 +68,7 @@ _FENCE = re.compile(r"```[ \t]*(?:python|py|python3)?[ \t]*\n(.*?)```", re.S | r
 def strip_fences(text: str) -> str:
     blocks = _FENCE.findall(text or "")
     if blocks:
-        return max(blocks, key=len).strip("\n") + "\n"
+        return str(max(blocks, key=len)).strip("\n") + "\n"
     t = (text or "").strip()
     t = re.sub(r"^```[a-zA-Z0-9]*\s*\n?", "", t)
     t = re.sub(r"\n?```\s*$", "", t)
@@ -87,14 +94,15 @@ def _is_retryable(exc: Exception) -> bool:
     )
 
 
-def _version_key(name: str):
+def _version_key(name: str) -> tuple[float, bool, str]:
     nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)", name)]
     return (nums[0] if nums else 0.0, "latest" in name, name)
 
 
-def _discover(client) -> list[str]:
+def _discover(client: Any) -> list[str]:
     """Flash models that support generateContent, best first."""
-    good, ok = [], []
+    good: list[str] = []
+    ok: list[str] = []
     for m in client.models.list():
         name = (m.name or "").removeprefix("models/")
         actions = [a.lower() for a in (m.supported_actions or [])]
@@ -109,11 +117,15 @@ def _discover(client) -> list[str]:
 
 
 def rewrite(code: str) -> tuple[str, str]:
-    """Ask Gemini to refactor `code`. Returns (rewritten_code, model_used)."""
+    """Ask Gemini to refactor `code`. Returns (rewritten_code, model_used).
+
+    Raises GeminiError, BudgetExceeded, or whatever the SDK raises for a request
+    it will not retry. SDK messages may hold account details: log, don't show.
+    """
     global _chosen_model
     key = _api_key()
     if not key:
-        raise RuntimeError("GEMINI_API_KEY not configured")
+        raise GeminiError("GEMINI_API_KEY not configured")
 
     from google import genai
     from google.genai import types
@@ -144,9 +156,10 @@ def rewrite(code: str) -> tuple[str, str]:
             resp = client.models.generate_content(
                 model=model, contents=prompt, config=types.GenerateContentConfig(**cfg)
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             msg = str(exc).lower()
-            if "thinking_config" not in cfg or not ("thinking" in msg or "invalid_argument" in msg or "invalid argument" in msg):
+            refused = any(w in msg for w in ("thinking", "invalid_argument", "invalid argument"))
+            if "thinking_config" not in cfg or not refused:
                 raise
             del cfg["thinking_config"]  # model refuses the setting; call it plainly
             cfg["http_options"] = types.HttpOptions(timeout=remaining_ms(cap))
@@ -155,8 +168,8 @@ def rewrite(code: str) -> tuple[str, str]:
             )
         text = resp.text
         if not text:
-            raise RuntimeError(f"Gemini ({model}) returned an empty answer")
-        return text
+            raise GeminiError(f"Gemini ({model}) returned an empty answer")
+        return str(text)
 
     env_model = os.environ.get("GEMINI_MODEL")
     if env_model:
@@ -181,7 +194,7 @@ def rewrite(code: str) -> tuple[str, str]:
             return strip_fences(text), model
         except BudgetExceeded:
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if not _is_retryable(exc):
                 raise
             if _chosen_model == model:
@@ -190,4 +203,4 @@ def rewrite(code: str) -> tuple[str, str]:
             if not candidates and not discovered and not env_model:
                 discovered = True
                 candidates = [m for m in _discover(client) if m not in tried]
-    raise RuntimeError(f"No Gemini flash model answered (busy or unavailable): {last_exc}")
+    raise GeminiError("No Gemini flash model answered (busy or unavailable)") from last_exc

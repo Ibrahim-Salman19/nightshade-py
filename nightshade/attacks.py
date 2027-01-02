@@ -7,17 +7,22 @@ the syntax tree; nothing here ever runs the code.
   like a very aggressive formatter.
 * ``strip``: remove docstrings, then unparse.
 * ``rename``: consistently rename user-defined identifiers to v1, v2, ...
+* ``sort``: put neighbouring functions in alphabetical order.
 """
+
 from __future__ import annotations
 
 import ast
 import builtins
 
-__all__ = ["reformat", "strip", "rename", "ATTACKS"]
+from .order import reorder
+from .text import Text, read
+
+__all__ = ["ATTACKS", "reformat", "rename", "sort_functions", "strip"]
 
 _BUILTINS = frozenset(dir(builtins)) | {"self", "cls", "__class__"}
 _FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
-_SCOPES = _FUNCS + (ast.ClassDef, ast.Lambda)
+_FuncDef = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 # --------------------------------------------------------------------------- #
@@ -40,7 +45,7 @@ def strip(code: str) -> str:
     """Remove module, class and function docstrings, then unparse."""
     tree = ast.parse(code)
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef) + _FUNCS):
+        if isinstance(node, (ast.Module, ast.ClassDef, *_FUNCS)):
             body = node.body
             if body and _is_docstring(body[0]):
                 body.pop(0)
@@ -85,14 +90,15 @@ class _Collector(ast.NodeVisitor):
         self.generic_visit(node)
         self._scope.pop()
 
-    def visit_FunctionDef(self, node) -> None:
+    def visit_FunctionDef(self, node: _FuncDef) -> None:
         params = set(_arg_names(node.args))
         if self._in_class():
             self.keep.add(node.name)  # reached as an attribute: self.method()
             self.method_params.setdefault(node.name, set()).update(params)
             if node.name == "__init__":
-                cls = self._scope[-1].name
-                self.func_params.setdefault(cls, set()).update(params)
+                owner = self._scope[-1]
+                assert isinstance(owner, ast.ClassDef)
+                self.func_params.setdefault(owner.name, set()).update(params)
         else:
             self._define(node.name)
             self.func_params.setdefault(node.name, set()).update(params)
@@ -101,7 +107,7 @@ class _Collector(ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
-    def visit_ClassDef(self, node) -> None:
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
         if self._in_class():
             self.keep.add(node.name)
         else:
@@ -109,14 +115,14 @@ class _Collector(ast.NodeVisitor):
         self.used.add(node.name)
         self._scoped(node)
 
-    def visit_Lambda(self, node) -> None:
+    def visit_Lambda(self, node: ast.Lambda) -> None:
         self._scoped(node)
 
-    def visit_arg(self, node) -> None:
+    def visit_arg(self, node: ast.arg) -> None:
         self._define(node.arg)
         self.generic_visit(node)
 
-    def visit_Name(self, node) -> None:
+    def visit_Name(self, node: ast.Name) -> None:
         self.used.add(node.id)
         if isinstance(node.ctx, (ast.Store, ast.Del)):
             if self._in_class():
@@ -124,11 +130,11 @@ class _Collector(ast.NodeVisitor):
             else:
                 self._define(node.id)
 
-    def visit_ExceptHandler(self, node) -> None:
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
         self._define(node.name)
         self.generic_visit(node)
 
-    def _imported(self, node) -> None:
+    def _imported(self, node: ast.Import | ast.ImportFrom) -> None:
         for alias in node.names:
             bound = alias.asname or alias.name.split(".")[0]
             self.keep.add(bound)
@@ -137,33 +143,33 @@ class _Collector(ast.NodeVisitor):
     visit_Import = _imported
     visit_ImportFrom = _imported
 
-    def visit_Global(self, node) -> None:
+    def visit_Global(self, node: ast.Global | ast.Nonlocal) -> None:
         self.used.update(node.names)
 
     visit_Nonlocal = visit_Global
 
-    def visit_Attribute(self, node) -> None:
+    def visit_Attribute(self, node: ast.Attribute) -> None:
         self.used.add(node.attr)
         self.generic_visit(node)
 
-    def visit_keyword(self, node) -> None:
+    def visit_keyword(self, node: ast.keyword) -> None:
         if node.arg:
             self.used.add(node.arg)
         self.generic_visit(node)
 
     # match statements (3.10+) bind names as raw strings
-    def visit_MatchAs(self, node) -> None:
+    def visit_MatchAs(self, node: ast.MatchAs) -> None:
         self._define(node.name)
         self.generic_visit(node)
 
-    def visit_MatchStar(self, node) -> None:
+    def visit_MatchStar(self, node: ast.MatchStar) -> None:
         self._define(node.name)
 
-    def visit_MatchMapping(self, node) -> None:
+    def visit_MatchMapping(self, node: ast.MatchMapping) -> None:
         self._define(node.rest)
         self.generic_visit(node)
 
-    def visit_MatchClass(self, node) -> None:
+    def visit_MatchClass(self, node: ast.MatchClass) -> None:
         self.used.update(node.kwd_attrs)
         self.generic_visit(node)
 
@@ -179,10 +185,13 @@ class _Renamer(ast.NodeTransformer):
         self.m = mapping
         self.col = col
 
-    def _r(self, name):
-        return self.m.get(name, name) if name else name
+    def _r(self, name: str) -> str:
+        return self.m.get(name, name)
 
-    def visit_Call(self, node):
+    def _opt(self, name: str | None) -> str | None:
+        return self._r(name) if name else name
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
         # keyword arguments to functions defined in this file follow their params
         params = None
         if isinstance(node.func, ast.Name):
@@ -196,16 +205,16 @@ class _Renamer(ast.NodeTransformer):
         self.generic_visit(node)
         return node
 
-    def visit_Name(self, node):
+    def visit_Name(self, node: ast.Name) -> ast.AST:
         node.id = self._r(node.id)
         return node
 
-    def visit_arg(self, node):
+    def visit_arg(self, node: ast.arg) -> ast.AST:
         node.arg = self._r(node.arg)
         self.generic_visit(node)
         return node
 
-    def visit_FunctionDef(self, node):
+    def visit_FunctionDef(self, node: _FuncDef | ast.ClassDef) -> ast.AST:
         node.name = self._r(node.name)
         self.generic_visit(node)
         return node
@@ -213,28 +222,28 @@ class _Renamer(ast.NodeTransformer):
     visit_AsyncFunctionDef = visit_FunctionDef
     visit_ClassDef = visit_FunctionDef
 
-    def visit_ExceptHandler(self, node):
-        node.name = self._r(node.name)
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
+        node.name = self._opt(node.name)
         self.generic_visit(node)
         return node
 
-    def visit_Global(self, node):
+    def visit_Global(self, node: ast.Global | ast.Nonlocal) -> ast.AST:
         node.names = [self._r(n) for n in node.names]
         return node
 
     visit_Nonlocal = visit_Global
 
-    def visit_MatchAs(self, node):
-        node.name = self._r(node.name)
+    def visit_MatchAs(self, node: ast.MatchAs) -> ast.AST:
+        node.name = self._opt(node.name)
         self.generic_visit(node)
         return node
 
-    def visit_MatchStar(self, node):
-        node.name = self._r(node.name)
+    def visit_MatchStar(self, node: ast.MatchStar) -> ast.AST:
+        node.name = self._opt(node.name)
         return node
 
-    def visit_MatchMapping(self, node):
-        node.rest = self._r(node.rest)
+    def visit_MatchMapping(self, node: ast.MatchMapping) -> ast.AST:
+        node.rest = self._opt(node.rest)
         self.generic_visit(node)
         return node
 
@@ -266,4 +275,13 @@ def rename(code: str) -> str:
     return ast.unparse(tree)
 
 
-ATTACKS = {"reformat": reformat, "strip": strip, "rename": rename}
+# --------------------------------------------------------------------------- #
+# sort
+# --------------------------------------------------------------------------- #
+def sort_functions(code: str) -> str:
+    """Put neighbouring functions and methods in alphabetical order."""
+    src, tree = read(code)
+    return reorder(Text(src, tree), tree, lambda fid: fid.rsplit("|", 1)[-1])[0]
+
+
+ATTACKS = {"reformat": reformat, "strip": strip, "rename": rename, "sort": sort_functions}

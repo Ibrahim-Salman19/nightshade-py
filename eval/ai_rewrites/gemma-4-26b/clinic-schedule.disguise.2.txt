@@ -1,0 +1,159 @@
+from datetime import datetime, timedelta
+
+# Configuration for operational hours and time increments
+START_HOUR = 9
+END_HOUR = 17
+TIME_UNIT = timedelta(minutes=15)
+
+class Session:
+    """Represents a single medical encounter."""
+
+    def __init__(self, client, practitioner, timestamp, duration_mins=15):
+        self.client = client
+        self.practitioner = practitioner
+        self.timestamp = timestamp
+        self.duration_mins = duration_mins
+        self.memo = []
+
+    def get_finish_time(self):
+        """Calculates when the session concludes."""
+        return self.timestamp + timedelta(minutes=self.duration_mins)
+
+    def format_entry(self):
+        """Returns a formatted string for display purposes."""
+        return f"{self.timestamp:%a %H:%M} {self.practitioner:<7} {self.client}"
+
+    def conflicts_with(self, other_session):
+        """Checks if two sessions involve the same practitioner at overlapping times."""
+        if self.practitioner != other_session.practitioner:
+            return False
+        return self.timestamp < other_session.get_finish_time() and \
+               other_session.timestamp < self.get_finish_time()
+
+    def append_memo(self, content):
+        """Adds a non-empty note to the session."""
+        clean_text = content.strip()
+        if clean_text:
+            self.memo.append(clean_text)
+
+
+class Scheduler:
+    """Manages the collection of medical sessions."""
+
+    def __init__(self):
+        self.active_sessions = []
+        self.history = []
+
+    def remove_entry(self, client_name, time_point):
+        """Removes a session from active list if it matches patient and time."""
+        for i, entry in enumerate(self.active_sessions):
+            if entry.client == client_name and entry.timestamp == time_point:
+                target = self.active_sessions.pop(i)
+                self.history.append(target)
+                return True
+        return False
+
+    def get_staff_load(self):
+        """Calculates total minutes worked per practitioner."""
+        totals = {}
+        for s in self.active_sessions:
+            totals[s.practitioner] = totals.get(s.practitioner, 0) + s.duration_mins
+        return totals
+
+    def get_daily_schedule(self, target_date):
+        """Retrieves and sorts sessions for a specific date."""
+        matches = [s for s in self.active_sessions if s.timestamp.date() == target_date]
+        return sorted(matches, key=lambda x: (x.timestamp, x.practitioner))
+
+    def find_available_slot(self, staff, start_from, duration=15):
+        """Locates the earliest available time for a practitioner."""
+        cursor = start_from
+        limit = start_from + timedelta(days=7)
+        while cursor < limit:
+            candidate = Session("?", staff, cursor, duration)
+            if is_valid_time(candidate) and not any(candidate.conflicts_with(s) for s in self.active_sessions):
+                return cursor
+            cursor += TIME_UNIT
+        return None
+
+    def schedule_new(self, client, staff, time, duration=15):
+        """Attempts to register a new session."""
+        candidate = Session(client, staff, time, duration)
+        if not is_valid_time(candidate):
+            return None
+        
+        for existing in self.active_sessions:
+            if candidate.conflicts_with(existing):
+                return None
+                
+        self.active_sessions.append(candidate)
+        return candidate
+
+
+def calculate_max_interval(session_list):
+    """Finds the largest gap in minutes between consecutive sessions."""
+    max_seconds = 0
+    for i in range(len(session_list) - 1):
+        gap_delta = session_list[i+1].timestamp - session_list[i].get_finish_time()
+        if gap_delta.total_seconds() > max_seconds:
+            max_seconds = gap_delta.total_seconds()
+    return int(max_seconds // 60)
+
+
+def generate_alerts(session_list, offset_hours=24):
+    """Creates notification strings for upcoming sessions."""
+    results = []
+    for s in session_list:
+        alert_time = s.timestamp - timedelta(hours=offset_hours)
+        results.append(f"{alert_time:%d %b %H:%M}: remind {s.client}")
+    return results
+
+
+def is_valid_time(session):
+    """Ensures session falls within weekday business hours."""
+    if session.timestamp.weekday() >= 5:
+        return False
+    
+    finish = session.get_finish_time()
+    cutoff = session.timestamp.replace(hour=END_HOUR, minute=0)
+    return session.timestamp.hour >= START_HOUR and finish <= cutoff
+
+
+def display_agenda(manager, day):
+    """Prints the agenda for a given date."""
+    list_of_sessions = manager.get_daily_schedule(day)
+    print(f"-- {day} ({len(list_of_sessions)} visits)")
+    for s in list_of_sessions:
+        marker = "*" if s.memo else ""
+        print("  ", s.format_entry(), marker)
+
+
+def main():
+    engine = Scheduler()
+    base_time = datetime(2026, 3, 2, 9, 0)
+
+    engine.schedule_new("Amna", "Rauf", base_time, 30)
+    engine.schedule_new("Bilal", "Rauf", base_time + timedelta(minutes=30))
+    engine.schedule_new("Celia", "Tariq", base_time + timedelta(hours=2), 45)
+
+    print("clash:", engine.schedule_new("Dawud", "Rauf", base_time + timedelta(minutes=15)))
+
+    free_slot = engine.find_available_slot("Rauf", base_time, 60)
+    if free_slot:
+        engine.schedule_new("Dawud", "Rauf", free_slot, 60).append_memo(" bring the X-ray ")
+
+    print("sunday:", engine.schedule_new("Esra", "Tariq", base_time - timedelta(days=1)))
+    display_agenda(engine, base_time.date())
+
+    print("cancelled:", engine.remove_entry("Bilal", base_time + timedelta(minutes=30)))
+    print("workload:", sorted(engine.get_staff_load().items()))
+
+    rauf_sessions = [s for s in engine.get_daily_schedule(base_time.date()) if s.practitioner == "Rauf"]
+    print("gap:", calculate_max_interval(rauf_sessions))
+
+    for msg in generate_alerts(engine.get_daily_schedule(base_time.date())):
+        print(msg)
+
+
+if __name__ == "__main__":
+    main()

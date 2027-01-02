@@ -1,0 +1,135 @@
+"""
+Analyze web server access logs from command line input.
+"""
+
+import re
+import sys
+from collections import Counter, defaultdict
+
+FORMAT_PATTERN = re.compile(r'(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d{3}) (\d+|-)')
+
+
+def display_summary(data_records, invalid_lines, output=sys.stdout):
+    print(f"{len(data_records)} requests, {invalid_lines} lines skipped", file=output)
+    print(f"error rate: {compute_failure_ratio(data_records):.1%}", file=output)
+    print("\nPopular pages", file=output)
+    for url_path, count in find_top_pages(data_records):
+        print(f"  {count:6} {url_path}", file=output)
+    hourly_traffic = analyze_hourly_traffic(data_records)
+    peak_volume = max(hourly_traffic.values(), default=0)
+    print("\nActivity by hour", file=output)
+    for time_slot, volume in hourly_traffic.items():
+        print(f"  {time_slot} {render_indicator(volume, peak_volume):30} {format_bytes(volume)}", file=output)
+    faulty_paths = detect_broken_links(data_records)
+    if faulty_paths:
+        print("\nInvalid links", file=output)
+        for url_path in faulty_paths:
+            print(f"  {url_path}", file=output)
+    else:
+        print("\nNo invalid links", file=output)
+
+
+def parse_log_stream(stream):
+    skipped_count = 0
+    records = list()
+    for line in stream:
+        record = process_line(line)
+        if record is not None:
+            records.append(record)
+        else:
+            skipped_count += 1
+    return records, skipped_count
+
+
+def find_top_pages(data_records, limit=10):
+    page_counts = Counter()
+    for entry in data_records:
+        if entry["method"] in ("GET", "HEAD") and entry["status"] < 400:
+            page_counts[remove_parameters(entry["path"])] += 1
+    return page_counts.most_common(limit)
+
+
+def process_line(line):
+    """Convert one log line into a dictionary, or None if format does not match."""
+    matched = FORMAT_PATTERN.match(line)
+    if matched is None:
+        return None
+    host_addr, timestamp, request_method, url_path, response_code, byte_count = matched.groups()
+    return {
+        "host": host_addr,
+        "hour": timestamp.split(":")[1],
+        "method": request_method,
+        "path": url_path,
+        "status": int(response_code),
+        "size": int(byte_count) if not byte_count == "-" else 0,
+    }
+
+
+def remove_parameters(url):
+    return url.split("?", 1)[0]
+
+
+def identify_active_hosts(data_records, limit=5):
+    host_stats = {}
+    for entry in data_records:
+        if entry["host"] not in host_stats:
+            host_stats[entry["host"]] = 1
+        else:
+            host_stats[entry["host"]] += 1
+    return sorted(host_stats.items(), key=lambda item: (-item[1], item[0]))[:limit]
+
+
+def format_bytes(size):
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def compute_failure_ratio(data_records):
+    """Proportion of requests that resulted in a 4xx or 5xx status."""
+    if not data_records:
+        return 0.0
+    failures = 0
+    for entry in data_records:
+        if entry["status"] >= 400:
+            failures += 1
+    return failures / len(data_records)
+
+
+def render_indicator(value, max_value, width=30):
+    if max_value == 0:
+        return ""
+    return "#" * round(width * value / max_value)
+
+
+def analyze_hourly_traffic(data_records):
+    hourly_totals = defaultdict(int)
+    for entry in data_records:
+        hourly_totals[entry["hour"]] += entry["size"]
+    return dict(sorted(hourly_totals.items()))
+
+
+def detect_broken_links(data_records):
+    found_paths = set()
+    for entry in data_records:
+        if entry["status"] != 404:
+            continue
+        found_paths.add(remove_parameters(entry["path"]))
+    return sorted(found_paths)
+
+
+def execute_main(args=None):
+    args = args if args is not None else sys.argv[1:]
+    if not args:
+        print("usage: logstats.py LOGFILE", file=sys.stderr)
+        return 2
+    with open(args[0], encoding="utf-8", errors="replace") as stream:
+        records, skipped = parse_log_stream(stream)
+    display_summary(records, skipped)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(execute_main())

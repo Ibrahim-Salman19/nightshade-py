@@ -1,0 +1,139 @@
+"""Inventory management for medical supplies."""
+
+from collections import defaultdict
+from datetime import date, timedelta
+
+MIN_QUANTITY = 20
+
+
+class SupplyBatch:
+    def __init__(self, medicine, batch_id, quantity, expiry_date):
+        self.medicine = medicine
+        self.batch_id = batch_id
+        self.quantity = quantity
+        self.expiry_date = expiry_date
+
+    def is_expired(self, current_date):
+        return self.expiry_date <= current_date
+
+    def display_info(self):
+        return f"{self.batch_id}: {self.quantity} x {self.medicine}, expires {self.expiry_date:%m/%Y}"
+
+    def remove_units(self, requested):
+        """Take up to `requested` units and return how many were taken."""
+        actual = min(requested, self.quantity)
+        self.quantity -= actual
+        return actual
+
+
+class MedicalStore:
+    """Manage supply batches and track dispensing history."""
+
+    def __init__(self):
+        self.inventory = list()
+        self.history = list()
+
+    def available_quantity(self, medicine_name, current_date):
+        return sum(batch.quantity for batch in self.inventory if batch.medicine == medicine_name and not batch.is_expired(current_date))
+
+    def distribute(self, medicine_name, requested_amount, current_date):
+        """Dispense from oldest batches first. All or nothing."""
+        if self.available_quantity(medicine_name, current_date) < requested_amount:
+            return list()
+        consumed = list()
+        for batch in sorted(self.inventory, key=lambda b: b.expiry_date):
+            if requested_amount == 0:
+                break
+            else:
+                if batch.medicine != medicine_name or batch.is_expired(current_date):
+                    continue
+                else:
+                    taken = batch.remove_units(requested_amount)
+                    if taken:
+                        requested_amount -= taken
+                        consumed.append((batch.batch_id, taken))
+        self.history.append((current_date, medicine_name, sum(count for _, count in consumed)))
+        return consumed
+
+    def add_supply(self, medicine_name, batch_id, quantity, expiry):
+        for batch in self.inventory:
+            if batch.batch_id == batch_id:
+                batch.quantity += quantity
+                return batch
+        batch = SupplyBatch(medicine_name, batch_id, quantity, expiry)
+        self.inventory.append(batch)
+        return batch
+
+    def low_stock_alerts(self, current_date):
+        """Medications with fewer than MIN_QUANTITY units remaining."""
+        meds = sorted({batch.medicine for batch in self.inventory})
+        return [name for name in meds if self.available_quantity(name, current_date) < MIN_QUANTITY]
+
+    def discard_expired(self, current_date):
+        expired_batches = [b for b in self.inventory if b.is_expired(current_date)]
+        self.inventory = [b for b in self.inventory if not b.is_expired(current_date)]
+        return [b.batch_id for b in expired_batches]
+
+    def expiring_soon_list(self, current_date, days_ahead=60):
+        deadline = current_date + timedelta(days=days_ahead)
+        return [b.batch_id for b in self.inventory if current_date < b.expiry_date <= deadline]
+
+
+def visualization(data, width_factor=20):
+    if not data:
+        return []
+    max_value = max(data.values())
+    result_rows = []
+    for name, value in sorted(data.items()):
+        bar_length = round(value / max_value * width_factor)
+        result_rows.append(f"{name:<12}{'#' * bar_length} {value}")
+    return result_rows
+
+
+def incompatible_drugs(drug_a, drug_b):
+    """Check if two drugs should not be administered together."""
+    contraindicated_pairs = [("aspirin", "warfarin"), ("codeine", "tramadol")]
+    return (drug_a, drug_b) in contraindicated_pairs or (drug_b, drug_a) in contraindicated_pairs
+
+
+def calculate_dosage(dose_amount, tablet_strength, duration_days):
+    daily_doses = -(-dose_amount // tablet_strength)
+    return int(daily_doses * duration_days)
+
+
+def total_dispensed(record):
+    summary = defaultdict(int)
+    for _, medicine, amount in record:
+        summary[medicine] += amount
+    return dict(summary)
+
+
+def calculate_daily_requirement(body_weight, dosage_rate, max_limit):
+    """Calculate milligrams per day based on weight, capped at maximum."""
+    required_dose = body_weight * dosage_rate
+    if required_dose > max_limit:
+        return max_limit
+    return required_dose
+
+
+def run_demo():
+    today = date(2026, 5, 4)
+    pharmacy = MedicalStore()
+    pharmacy.add_supply("aspirin", "A1", 30, date(2026, 6, 1))
+    pharmacy.add_supply("aspirin", "A2", 50, date(2027, 1, 1))
+    pharmacy.add_supply("codeine", "C1", 12, date(2026, 5, 1))
+    pharmacy.add_supply("warfarin", "W1", 15, date(2028, 2, 1))
+    print(pharmacy.add_supply("aspirin", "A2", 10, date(2027, 1, 1)).display_info())
+    required_count = calculate_dosage(calculate_daily_requirement(62, 15, 900), 300, 14)
+    print("needed", required_count, "->", pharmacy.distribute("aspirin", required_count, today))
+    print("codeine:", pharmacy.distribute("codeine", 5, today), pharmacy.available_quantity("codeine", today))
+    print("expiring soon:", pharmacy.expiring_soon_list(today), "low stock:", pharmacy.low_stock_alerts(today))
+    print("discarded:", pharmacy.discard_expired(today))
+    print("incompatible?", incompatible_drugs("warfarin", "aspirin"), incompatible_drugs("aspirin", "codeine"))
+    pharmacy.distribute("warfarin", 7, today)
+    for line in visualization(total_dispensed(pharmacy.history)):
+        print(line)
+
+
+if __name__ == "__main__":
+    run_demo()

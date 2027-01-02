@@ -1,0 +1,169 @@
+"""Orders the waiting room by urgency."""
+
+import heapq
+import re
+
+VITAL_RANGES = {"pulse": (50, 100), "temp": (36, 38), "oxygen": (94, 100)}
+COMPLAINT_WEIGHTS = {"chest pain": 40, "bleeding": 30, "fever": 10, "cough": 5}
+
+
+def calculate_complaint_score(complaint):
+    complaint_lower = complaint.lower()
+    return sum(
+        points for word, points in COMPLAINT_WEIGHTS.items() 
+        if word in complaint_lower
+    )
+
+
+def parse_vitals(text):
+    """Read 'pulse=88 temp=37.2' into a dict. Unknown fields are ignored."""
+    vitals = {}
+    for name, value in re.findall(r"(\w+)=([\d.]+)", text):
+        if name in VITAL_RANGES:
+            vitals[name] = float(value)
+    return vitals
+
+
+def calculate_age_bonus(age):
+    """Small children and old people go first."""
+    if age < 5 or age >= 75:
+        return 10
+    elif age >= 60:
+        return 5
+    return 0
+
+
+def calculate_deviation(name, value):
+    low, high = VITAL_RANGES[name]
+    if value < low:
+        return low - value
+    if value > high:
+        return value - high
+    return 0
+
+
+def calculate_vitals_score(vitals):
+    score = 0
+    for name, value in vitals.items():
+        weight = 4 if name == "oxygen" else 1
+        score += weight * calculate_deviation(name, value)
+    return round(score)
+
+
+def get_triage_level(score):
+    for limit, level_name in [(40, "red"), (20, "orange"), (10, "yellow")]:
+        if score >= limit:
+            return level_name
+    return "green"
+
+
+class WaitingRoom:
+    """A priority queue. Equal scores are served in order of arrival."""
+
+    def __init__(self):
+        self._queue = list()
+        self._arrival_counter = 0
+        self.seen_history = list()
+
+    def arrive(self, name, age, complaint, vitals=""):
+        score = (
+            calculate_age_bonus(age) +
+            calculate_complaint_score(complaint) +
+            calculate_vitals_score(parse_vitals(vitals))
+        )
+        self._arrival_counter += 1
+        # Use negative score for max-heap behavior via heapq (min-heap)
+        # Tie-break with arrival counter to ensure FIFO for same scores
+        heapq.heappush(self._queue, (-score, self._arrival_counter, name))
+        return score
+
+    def leave(self, name):
+        """Someone goes home without being seen."""
+        initial_size = len(self._queue)
+        self._queue = [entry for entry in self._queue if entry[2] != name]
+        heapq.heapify(self._queue)
+        return len(self._queue) < initial_size
+
+    def call_next(self):
+        if not self._queue:
+            return None
+        neg_score, _, name = heapq.heappop(self._queue)
+        self.seen_history.append((name, -neg_score))
+        return name
+
+    def position(self, name):
+        # Sort by priority (descending score) then arrival order
+        sorted_entries = sorted(self._queue)
+        names_in_order = [entry[2] for entry in sorted_entries]
+        try:
+            return names_in_order.index(name) + 1
+        except ValueError:
+            return None
+
+    def board(self):
+        """What the screen in the waiting room shows."""
+        lines = []
+        for rank, (neg_score, _, name) in enumerate(sorted(self._queue), 1):
+            triage_level = get_triage_level(-neg_score)
+            lines.append(f"{rank}. {name:<8} {triage_level}")
+        return lines
+
+    def raise_priority(self, name, points):
+        """Increase score by reducing the negative value used in the heap."""
+        new_queue = []
+        for neg_score, arrival_idx, person_name in self._queue:
+            if person_name == name:
+                # Increasing priority means making the number "more positive" 
+                # (e.g., -10 to -5) so it is popped sooner in a min-heap of negatives
+                neg_score -= points
+            new_queue.append((neg_score, arrival_idx, person_name))
+        self._queue = new_queue
+        heapq.heapify(self._queue)
+
+    @property
+    def queue(self):
+        """Expose internal list for compatibility with existing logic."""
+        return self._queue
+
+
+def calculate_average(values):
+    if not values:
+        return 0
+    return round(sum(values) / len(values), 1)
+
+
+def estimate_wait_time(position, minutes_per_person=12):
+    if position is None:
+        return "not waiting"
+    total_minutes = (position - 1) * minutes_per_person
+    hours, remaining_minutes = divmod(total_minutes, 60)
+    if hours:
+        return f"{hours} h {remaining_minutes:02} min"
+    return f"{remaining_minutes} min"
+
+
+def main():
+    room = WaitingRoom()
+    room.arrive("Amna", 34, "cough and fever", "pulse=104 temp=38.9")
+    room.arrive("Bilal", 71, "Chest pain", "pulse=120 oxygen=91 mood=3")
+    room.arrive("Celia", 4, "fever", "temp=39.5")
+    room.arrive("Dawud", 25, "sprained ankle")
+    room.arrive("Esra", 80, "dizzy", "pulse=46")
+
+    print("\n".join(room.board()))
+    print("first:", room.call_next())
+    
+    room.raise_priority("Dawud", 30)
+    
+    print("Celia waits", estimate_wait_time(room.position("Celia")))
+    print("left:", room.leave("Amna"), room.leave("Nobody"))
+
+    while room.queue:
+        print("next:", room.call_next())
+
+    print("empty:", room.call_next(), estimate_wait_time(None), estimate_wait_time(8))
+    print("average score:", calculate_average([score for _, score in room.seen_history]))
+
+
+if __name__ == "__main__":
+    main()

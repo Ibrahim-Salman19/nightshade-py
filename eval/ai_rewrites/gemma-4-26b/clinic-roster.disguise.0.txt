@@ -1,0 +1,159 @@
+from collections import Counter
+from itertools import cycle
+
+WEEK_SCHEDULE = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+SALARY_STRUCTURE = {"nurse": 450, "doctor": 1100}
+
+
+class Personnel:
+    def __init__(self, full_name, job_title, unavailability=()):
+        self.full_name = full_name
+        self.job_title = job_title
+        self.off_days = set(unavailability)
+
+    def calculate_earnings(self, shift_count, extra_percent=0):
+        """Calculate compensation based on 12-hour shifts and a bonus percentage."""
+        amount = shift_count * 12 * SALARY_STRUCTURE[self.job_title]
+        return amount + (amount * extra_percent // 100)
+
+    def is_available(self, day_name):
+        return day_name not in self.off_days
+
+    def get_short_id(self):
+        parts = self.full_name.split()
+        return "".join(p[0] for p in parts).upper()
+
+
+class RosterManager:
+    """Manages the distribution of shifts across a weekly timeline."""
+
+    def __init__(self, employees):
+        self.employees = employees
+        self.schedule_data = {d: [] for d in WEEK_SCHEDULE}
+
+    def modify_shift(self, original, replacement, target_day):
+        """Replace the person working with another if they are available."""
+        current_crew = self.schedule_data[target_day]
+        if original not in current_crew or replacement in current_crew or not replacement.is_available(target_day):
+            return False
+        idx = current_crew.index(original)
+        current_crew[idx] = replacement
+        return True
+
+    def generate_report(self):
+        output_lines = []
+        for day, members in self.schedule_data.items():
+            if not members:
+                label = "nobody"
+            else:
+                label = ", ".join(m.get_short_id() for m in members)
+            output_lines.append(f"{day} | {label}")
+        return output_lines
+
+    def add_to_shift(self, day, person):
+        if not person.is_available(day) or person in self.schedule_data[day]:
+            return False
+        self.schedule_data[day].append(person)
+        return True
+
+    def populate_roles(self, role_type, count_per_night=1):
+        """Assign staff members to ensure specific roles are covered every day."""
+        candidates = [p for p in self.employees if p.job_title == role_type]
+        iterator = cycle(candidates)
+        for day in WEEK_SCHEDULE:
+            needed = count_per_night
+            for _ in range(len(candidates)):
+                if needed <= 0:
+                    break
+                if self.add_to_shift(day, next(iterator)):
+                    needed -= 1
+
+    def find_missing_slots(self):
+        all_roles = sorted({e.job_title for e in self.employees})
+        voids = []
+        for day in WEEK_SCHEDULE:
+            for r in all_roles:
+                if not any(member.job_title == r for member in self.schedule_data[day]):
+                    voids.append((day, r))
+        return voids
+
+    def get_person_days(self, person):
+        return [d for d in WEEK_SCHEDULE if person in self.schedule_data[d]]
+
+
+def get_top_worker(manager):
+    tally = Counter()
+    for crew in manager.schedule_data.values():
+        for member in crew:
+            tally[member.full_name] += 1
+    return tally.most_common(1)[0]
+
+
+def detect_issues(manager, threshold=3):
+    errors = []
+    for emp in manager.employees:
+        active_days = manager.get_person_days(emp)
+        max_streak = 0
+        current_streak = 0
+        for d in WEEK_SCHEDULE:
+            if d in active_days:
+                current_streak += 1
+            else:
+                current_streak = 0
+            if current_streak > max_streak:
+                max_streak = current_streak
+        
+        if max_streak > threshold:
+            errors.append(f"{emp.full_name}: {max_streak} nights in a row")
+    
+    for day, role in manager.find_missing_slots():
+        errors.append(f"{day}: no {role}")
+    return errors
+
+
+def get_total_expenditure(manager):
+    grand_total = 0
+    for emp in manager.employees:
+        shifts = manager.get_person_days(emp)
+        has_weekend = any(d in ["Sat", "Sun"] for d in shifts)
+        bonus_rate = 25 if has_weekend else 0
+        grand_total += emp.calculate_earnings(len(shifts), bonus_rate)
+    return grand_total
+
+
+def calculate_variance(manager):
+    """Calculates the range of shift counts for each job category."""
+    variances = {}
+    for role in SALARY_STRUCTURE:
+        counts = [len(manager.get_person_days(e)) for e in manager.employees if e.job_title == role]
+        if counts:
+            variances[role] = max(counts) - min(counts)
+    return variances
+
+
+def run_simulation():
+    registry = [
+        Personnel("Amna Khan", "nurse", ["Tue"]),
+        Personnel("Bilal Shah", "nurse"),
+        Personnel("Celia Dar", "nurse", ["Sat", "Sun"]),
+        Personnel("Dawud Mir", "doctor", ["Fri"]),
+        Personnel("Esra Butt", "doctor", ["Fri", "Mon"]),
+    ]
+    system = RosterManager(registry)
+    system.populate_roles("nurse", 2)
+    system.populate_roles("doctor")
+    
+    print("\n".join(system.generate_report()))
+    
+    swap1 = system.modify_shift(registry[0], registry[2], "Wed")
+    swap2 = system.modify_shift(registry[3], registry[4], "Mon")
+    print("swap:", swap1, swap2)
+    
+    print("Amna works", system.get_person_days(registry[0]))
+    print("problems:", detect_issues(system, 2))
+    print("fairness:", calculate_variance(system), "busiest:", get_top_worker(system))
+    print(f"costs: Rs {get_total_expenditure(system):,}")
+
+
+if __name__ == "__main__":
+    run_simulation()

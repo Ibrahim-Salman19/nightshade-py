@@ -1,0 +1,169 @@
+import datetime as dt
+
+# Clinic operational parameters
+START_H = 9
+END_H = 17
+TIME_INCREMENT = dt.timedelta(minutes=15)
+
+class Session:
+    """Represents a single scheduled medical encounter."""
+
+    def __init__(self, client, medic, time_slot, duration=15):
+        self.client = client
+        self.medic = medic
+        self.time_slot = time_slot
+        self.duration = duration
+        self.comments = []
+
+    @property
+    def finish_time(self):
+        """Calculates when the session concludes."""
+        return self.time_slot + dt.timedelta(minutes=self.duration)
+
+    def check_collision(self, other):
+        """Determines if two sessions conflict for the same medic."""
+        if self.medic != other.medic:
+            return False
+        # Check temporal intersection
+        return self.time_slot < other.finish_time and other.time_slot < self.finish_time
+
+    def append_comment(self, msg):
+        """Adds a non-empty remark to the session."""
+        clean_msg = msg.strip()
+        if clean_msg:
+            self.comments.append(clean_msg)
+
+    def get_summary(self):
+        """Returns a formatted string of the appointment details."""
+        return f"{self.time_slot:%a %H:%M} {self.medic:<7} {self.client}"
+
+
+class MedicalRegistry:
+    """Manages the collection of all scheduled sessions."""
+
+    def __init__(self):
+        self.active_slots = []
+        self.voided_slots = []
+
+    def schedule(self, client, medic, start_time, length=15):
+        """Attempts to register a new session."""
+        new_entry = Session(client, medic, start_time, length)
+        
+        if not self._is_valid_period(new_entry):
+            return None
+            
+        for existing in self.active_slots:
+            if new_entry.check_collision(existing):
+                return None
+                
+        self.active_slots.append(new_entry)
+        return new_entry
+
+    def find_availability(self, medic, search_from, length=15):
+        """Locates the earliest available slot for a medic."""
+        current_attempt = search_from
+        limit = search_from + dt.timedelta(days=7)
+        
+        while current_attempt < limit:
+            temp_check = Session("?", medic, current_attempt, length)
+            valid_time = self._is_valid_period(temp_check)
+            no_clash = not any(temp_check.check_collision(s) for s in self.active_slots)
+            
+            if valid_time and no_clash:
+                return current_attempt
+            current_attempt += TIME_INCREMENT
+        return None
+
+    def remove_session(self, client, start_time):
+        """Deletes a session based on client name and time."""
+        for i, s in enumerate(self.active_slots):
+            if s.client == client and s.time_slot == start_time:
+                removed = self.active_slots.pop(i)
+                self.voided_slots.append(removed)
+                return True
+        return False
+
+    def get_medic_totals(self):
+        """Sums total duration per medic."""
+        stats = {}
+        for s in self.active_slots:
+            stats[s.medic] = stats.get(s.medic, 0) + s.duration
+        return stats
+
+    def fetch_on_date(self, target_date):
+        """Retrieves sorted sessions for a specific calendar day."""
+        matches = [s for s in self.active_slots if s.time_slot.date() == target_date]
+        return sorted(matches, key=lambda x: (x.time_slot, x.medic))
+
+    def _is_valid_period(self, session):
+        """Internal check for business hours and weekdays."""
+        if session.time_slot.weekday() >= 5:
+            return False
+        
+        end_t = session.finish_time
+        closing_limit = session.time_slot.replace(hour=END_H, minute=0)
+        
+        is_after_start = session.time_slot.hour >= START_H
+        is_before_end = end_t <= closing_limit
+        return is_after_start and is_before_end
+
+
+def display_schedule(reg, target):
+    """Prints the agenda for a given date."""
+    daily_list = reg.fetch_on_date(target)
+    print(f"-- {target} ({len(daily_list)} visits)")
+    for item in daily_list:
+        note_marker = "*" if item.comments else ""
+        print(f"  {item.get_summary()} {note_marker}")
+
+
+def calculate_max_interval(items):
+    """Finds the maximum minutes between consecutive sessions."""
+    max_m = 0
+    for idx in range(len(items) - 1):
+        gap_duration = items[idx+1].time_slot - items[idx].finish_time
+        seconds_val = gap_duration.total_seconds()
+        if seconds_val > (max_m * 60):
+            max_m = int(seconds_val // 60)
+    return max_m
+
+
+def generate_alerts(items, delay_hrs=24):
+    """Creates reminder strings for upcoming sessions."""
+    output = []
+    for item in items:
+        trigger = item.time_slot - dt.timedelta(hours=delay_hrs)
+        output.append(f"{trigger:%d %b %H:%M}: remind {item.client}")
+    return output
+
+
+def main():
+    db = MedicalRegistry()
+    base_dt = dt.datetime(2026, 3, 2, 9, 0)
+    
+    db.schedule("Amna", "Rauf", base_dt, 30)
+    db.schedule("Bilal", "Rauf", base_dt + dt.timedelta(minutes=30))
+    db.schedule("Celia", "Tariq", base_dt + dt.timedelta(hours=2), 45)
+    
+    print("clash:", db.schedule("Dawud", "Rauf", base_dt + dt.timedelta(minutes=15)))
+    
+    avail = db.find_availability("Rauf", base_dt, 60)
+    new_s = db.schedule("Dawud", "Rauf", avail, 60)
+    if new_s:
+        new_s.append_comment(" bring the X-ray ")
+        
+    print("sunday:", db.schedule("Esra", "Tariq", base_dt - dt.timedelta(days=1)))
+    display_schedule(db, base_dt.date())
+    
+    print("cancelled:", db.remove_session("Bilal", base_dt + dt.timedelta(minutes=30)))
+    print("workload:", sorted(db.get_medic_totals().items()))
+    
+    rauf_sessions = [s for s in db.fetch_on_date(base_dt.date()) if s.medic == "Rauf"]
+    print("gap:", calculate_max_interval(rauf_sessions))
+    
+    for alert in generate_alerts(db.fetch_on_date(base_dt.date())):
+        print(alert)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,13 +1,21 @@
 .git
+.github
 .vercel
-tests/
-**/__pycache__/
-*.pyc
-*.md
-!README.md
-dev_server.py
 .env
 .env.*
 .playwright-mcp
+.mypy_cache
+.pytest_cache
+.ruff_cache
+**/__pycache__/
+*.pyc
+*.md
+tests/
 eval/
-PITCH.md
+dev_server.py
+build/
+dist/
+*.egg-info
+# Keep this out of the bundle: with it present, the build may read dependencies
+# from here instead of requirements.txt and leave out google-genai.
+pyproject.toml

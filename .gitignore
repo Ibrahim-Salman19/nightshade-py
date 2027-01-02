@@ -1,6 +1,14 @@
 .vercel
 .env*
+*.key
 .playwright-mcp
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
 __pycache__/
 *.pyc
+*.egg-info/
+build/
+dist/
 PITCH.md

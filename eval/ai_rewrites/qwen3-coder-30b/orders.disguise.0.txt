@@ -1,0 +1,169 @@
+"""Handling of product orders in a small online store: inventory, shopping carts, promotions and billing."""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+
+VAT_RATE = 0.17
+FREE_DELIVERY_THRESHOLD = 5000
+
+
+class StockUnavailable(Exception):
+    ...
+
+
+@dataclass
+class Item:
+    id: str
+    name: str
+    cost: int
+    inventory: int = 0
+    categories: list = field(default_factory=list)
+
+    def is_in_stock(self, quantity=1):
+        return self.inventory >= quantity
+
+    def restock(self, quantity):
+        self.inventory += quantity
+
+    def reserve_items(self, quantity):
+        if not self.is_in_stock(quantity):
+            raise StockUnavailable(f"{self.id}: requested {quantity}, available {self.inventory}")
+        self.inventory -= quantity
+
+
+class ShoppingBasket:
+    """Products selected by a user but not yet purchased."""
+
+    def __init__(self, owner, promo_code=None):
+        self.owner = owner
+        self.promo_code = promo_code
+        self.entries = dict()
+
+    def grand_total(self):
+        taxable_amount = self.subtotal() - self.savings()
+        return round(taxable_amount * (1 + VAT_RATE)) + self.delivery_cost()
+
+    def delete_entry(self, item_id):
+        """Remove an entry from the cart and restore items to inventory."""
+        if item_id not in self.entries:
+            return False
+        item, quantity = self.entries.pop(item_id)
+        item.restock(quantity)
+        return True
+
+    def empty_basket(self):
+        for item_id in list(self.entries):
+            self.delete_entry(item_id)
+
+    def insert_item(self, item, quantity=1):
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        item.reserve_items(quantity)
+        if item.id in self.entries:
+            self.entries[item.id][1] += quantity
+        else:
+            self.entries[item.id] = [item, quantity]
+
+    def subtotal(self):
+        return sum(item.cost * qty for item, qty in self.entries.values())
+
+    def delivery_cost(self):
+        if not self.entries:
+            return 0
+        else:
+            return 250 if not self.subtotal() >= FREE_DELIVERY_THRESHOLD else 0
+
+    def savings(self):
+        """Amount saved due to the discount code, in whole rupees."""
+        if self.promo_code is None:
+            return 0
+        else:
+            type_, value = self.promo_code
+            if type_ == "percent":
+                return self.subtotal() * value // 100
+            elif type_ == "fixed":
+                return min(value, self.subtotal())
+            return 0
+
+
+class TransactionLog:
+    """All transactions made so far, newest last."""
+
+    def __init__(self, time_source=datetime.now):
+        self.time_source = time_source
+        self.transactions = []
+
+    def submit(self, basket):
+        if not basket.entries:
+            return
+        transaction = {
+            "reference": len(self.transactions) + 1,
+            "customer": basket.owner,
+            "timestamp": self.time_source(),
+            "products": {item_id: quantity for item_id, (_, quantity) in basket.entries.items()},
+            "amount": basket.grand_total(),
+            "status": "pending",
+        }
+        self.transactions.append(transaction)
+        basket.entries = {}
+        return transaction["reference"]
+
+    def total_revenue(self):
+        revenue = 0
+        for transaction in self.transactions:
+            if transaction["status"] == "cancelled":
+                continue
+            revenue += transaction["amount"]
+        return revenue
+
+    def locate(self, ref_number):
+        for transaction in self.transactions:
+            if transaction["reference"] == ref_number:
+                return transaction
+        return None
+
+    def cancel_order(self, ref_number, reason=""):
+        transaction = self.locate(ref_number)
+        if transaction is None:
+            return False
+        if transaction["status"] in ["shipped", "cancelled"]:
+            return False
+        transaction["status"] = "cancelled"
+        transaction["reason"] = reason or "not specified"
+        return True
+
+    def for_customer(self, customer):
+        return [transaction for transaction in self.transactions if transaction["customer"] == customer]
+
+    def dispatch(self, ref_number):
+        transaction = self.locate(ref_number)
+        if transaction is None or transaction["status"] != "pending":
+            return False
+        transaction["status"] = "shipped"
+        return True
+
+
+def top_selling_items(log, limit=3):
+    quantities = {}
+    for transaction in log.transactions:
+        for item_id, quantity in transaction["products"].items():
+            quantities[item_id] = quantities.get(item_id, 0) + quantity
+    return sorted(quantities, key=lambda item_id: (-quantities[item_id], item_id))[:limit]
+
+
+def low_inventory(catalog, threshold=5):
+    return [item_id for item_id, product in sorted(catalog.items()) if product.inventory < threshold]
+
+
+def generate_invoice(transaction, catalog):
+    """Textual invoice for a single transaction."""
+    lines = [f"Receipt {transaction['reference']} for {transaction['customer']}"]
+    for item_id, quantity in transaction["products"].items():
+        item = catalog[item_id]
+        lines.append(f"  {quantity} x {item.name}: {format_amount(item.cost * quantity)}")
+    lines.append(f"Total: {format_amount(transaction['amount'])}")
+    return "\n".join(lines)
+
+
+def format_amount(amount):
+    return f"Rs {amount:,}"

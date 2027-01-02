@@ -1,0 +1,141 @@
+"""Manages patient flow based on medical urgency."""
+
+import heapq
+import re
+
+CRITICAL = {"heartbeat": (50, 100), "temperature": (36, 38), "oxygen": (94, 100)}
+SYMPTOMS = {"chest discomfort": 40, "hemorrhage": 30, "feverish": 10, "coughing": 5}
+
+
+def calculate_risk(symptom):
+    symptom = symptom.lower()
+    return sum(points for word, points in SYMPTOMS.items() if word in symptom)
+
+
+def extract_data(text):
+    """Parse 'heartbeat=88 temperature=37.2' into a dict. Unknown fields are ignored."""
+    metrics = {}
+    for name, value in re.findall(r"(\w+)=([\d.]+)", text):
+        if name in CRITICAL:
+            metrics[name] = float(value)
+    return metrics
+
+
+def get_age_factor(age):
+    """Young children and elderly patients are prioritized."""
+    if age < 5 or age >= 75:
+        return 10
+    elif age >= 60:
+        return 5
+    else:
+        return 0
+
+
+def evaluate_health(metrics):
+    total = 0
+    for name, value in metrics.items():
+        weight = 1 if not name == "oxygen" else 4
+        total += weight * compute_deviation(name, value)
+    return round(total)
+
+
+def get_status_level(score):
+    for limit, status in [(40, "red"), (20, "orange"), (10, "yellow")]:
+        if score >= limit:
+            return status
+    return "green"
+
+
+def compute_deviation(name, value):
+    low, high = CRITICAL[name]
+    if value < low:
+        return low - value
+    else:
+        if value > high:
+            return value - high
+        return 0
+
+
+class PatientQueue:
+    """A priority queue. Equal scores are served in order of arrival."""
+
+    def __init__(self):
+        self.patients = list()
+        self.arrival_count = 0
+        self.viewed = list()
+
+    def register(self, name, age, complaint, vitals=""):
+        risk_score = get_age_factor(age) + calculate_risk(complaint) + evaluate_health(extract_data(vitals))
+        self.arrival_count += 1
+        heapq.heappush(self.patients, (-risk_score, self.arrival_count, name))
+        return risk_score
+
+    def remove(self, name):
+        """Remove a patient from the queue without processing."""
+        previous_length = len(self.patients)
+        self.patients = [entry for entry in self.patients if entry[2] != name]
+        heapq.heapify(self.patients)
+        return len(self.patients) < previous_length
+
+    def serve_next(self):
+        if not self.patients:
+            return None
+        else:
+            score, _, patient_name = heapq.heappop(self.patients)
+            self.viewed.append((patient_name, -score))
+            return patient_name
+
+    def get_position(self, name):
+        order = [entry[2] for entry in sorted(self.patients)]
+        return order.index(name) + 1 if name in order else None
+
+    def display_queue(self):
+        """Show the current waiting list."""
+        lines = list()
+        for position, (score, _, patient_name) in enumerate(sorted(self.patients), 1):
+            lines.append(f"{position}. {patient_name:<8} {get_status_level(-score)}")
+        return lines
+
+    def boost_priority(self, name, points):
+        updated_entries = []
+        for score, number, who in self.patients:
+            if who == name:
+                score -= points
+            updated_entries.append((score, number, who))
+        self.patients = updated_entries
+        heapq.heapify(self.patients)
+
+
+def compute_average(values):
+    if len(values) == 0:
+        return 0
+    return round(sum(values) / len(values), 1)
+
+
+def predict_wait(time_slot, minutes=12):
+    if time_slot is None:
+        return "not waiting"
+    hours, rest = divmod((time_slot - 1) * minutes, 60)
+    return f"{hours} h {rest:02} min" if hours else f"{rest} min"
+
+
+def execute():
+    room = PatientQueue()
+    room.register("Amna", 34, "cough and feverish", "heartbeat=104 temperature=38.9")
+    room.register("Bilal", 71, "Chest discomfort", "heartbeat=120 oxygen=91 mood=3")
+    room.register("Celia", 4, "feverish", "temperature=39.5")
+    room.register("Dawud", 25, "sprained ankle")
+    room.register("Esra", 80, "dizzy", "heartbeat=46")
+    print("\n".join(room.display_queue()))
+    print("first:", room.serve_next())
+    room.boost_priority("Dawud", 30)
+    print("Celia waits", predict_wait(room.get_position("Celia")))
+    print("left:", room.remove("Amna"), room.remove("Nobody"))
+    while room.patients:
+        print("next:", room.serve_next())
+    print("empty:", room.serve_next(), predict_wait(None), predict_wait(8))
+    print("average score:", compute_average([score for _, score in room.viewed]))
+
+
+if __name__ == "__main__":
+    execute()

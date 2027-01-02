@@ -1,0 +1,156 @@
+import collections
+from itertools import cycle
+
+WEEK_SCHEDULE = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+SALARY_MAP = {"nurse": 450, "doctor": 1100}
+
+
+class Employee:
+    def __init__(self, full_name, job_title, unavailable=()):
+        self.full_name = full_name
+        self.job_title = job_title
+        self.off_days = set(unavailable)
+
+    def get_short_id(self):
+        return "".join(n[0] for n in self.full_name.split()).upper()
+
+    def calculate_earnings(self, shift_count, extra_pct=0):
+        # Standard 12-hour shift calculation with optional percentage bonus
+        amount = shift_count * 12 * SALARY_MAP[self.job_title]
+        return amount + (amount * extra_pct // 100)
+
+    def is_available(self, day_name):
+        return day_name not in self.off_days
+
+
+class Roster:
+    def __init__(self, team):
+        self.team = team
+        self.schedule = {d: [] for d in WEEK_SCHEDULE}
+
+    def populate_roles(self, job_type, target=1):
+        # Distribute shifts by rotating through available personnel
+        candidates = [e for e in self.team if e.job_title == job_type]
+        rotator = cycle(candidates)
+        for day in WEEK_SCHEDULE:
+            needed = target
+            for _ in range(len(candidates)):
+                if needed <= 0:
+                    break
+                if self._add_to_shift(day, next(rotator)):
+                    needed -= 1
+
+    def replace_worker(self, old_emp, new_emp, day):
+        # Switch the person on duty for a specific date if conditions allow
+        current_list = self.schedule[day]
+        if old_emp not in current_list or new_emp in current_list or not new_emp.is_available(day):
+            return False
+        idx = current_list.index(old_emp)
+        current_list[idx] = new_emp
+        return True
+
+    def get_formatted_rows(self):
+        output = []
+        for d, roster in self.schedule.items():
+            display = ", ".join(e.get_short_id() for e in roster) if roster else "nobody"
+            output.append(f"{d} | {display}")
+        return output
+
+    def get_work_days(self, person):
+        return [day for day in WEEK_SCHEDULE if person in self.schedule[day]]
+
+    def find_missing_slots(self):
+        all_roles = sorted({e.job_title for e in self.team})
+        results = []
+        for d in WEEK_SCHEDULE:
+            for r in all_roles:
+                if not any(e.job_title == r for e in self.schedule[d]):
+                    results.append((d, r))
+        return results
+
+    def _add_to_shift(self, day, person):
+        if person.is_available(day) and person not in self.schedule[day]:
+            self.schedule[day].append(person)
+            return True
+        return False
+
+
+def check_violations(roster_obj, max_streak=3):
+    errors = []
+    for member in roster_obj.team:
+        active_days = roster_obj.get_work_days(member)
+        if get_max_consecutive(active_days) > max_streak:
+            errors.append(f"{member.full_name}: {get_max_consecutive(active_days)} nights in a row")
+    for d, role_type in roster_obj.find_missing_slots():
+        errors.append(f"{d}: no {role_type}")
+    return errors
+
+
+def get_max_consecutive(day_list):
+    # Calculate the longest continuous sequence within the weekly list
+    streak = 0
+    peak = 0
+    for d in WEEK_SCHEDULE:
+        if d in day_list:
+            streak += 1
+        else:
+            streak = 0
+        if streak > peak:
+            peak = streak
+    return peak
+
+
+def get_top_worker(roster_obj):
+    freq = collections.Counter()
+    for shift_group in roster_obj.schedule.values():
+        for staff_member in shift_group:
+            freq[staff_member.full_name] += 1
+    return freq.most_common(1)[0]
+
+
+def get_role_variance(roster_obj):
+    # Measures the gap between max and min shifts per job category
+    diffs = {}
+    for r_type in SALARY_MAP:
+        counts = [len(roster_obj.get_work_days(p)) for p in roster_obj.team if p.job_title == r_type]
+        if counts:
+            diffs[r_type] = max(counts) - min(counts)
+    return diffs
+
+
+def get_total_payroll(roster_obj):
+    grand_total = 0
+    for person in roster_obj.team:
+        days = roster_obj.get_work_days(person)
+        is_weekend = any(day in ["Sat", "Sun"] for day in days)
+        multiplier = 25 if is_weekend else 0
+        grand_total += person.calculate_earnings(len(days), multiplier)
+    return grand_total
+
+
+def run_simulation():
+    crew_list = [
+        Employee("Amna Khan", "nurse", ["Tue"]),
+        Employee("Bilal Shah", "nurse"),
+        Employee("Celia Dar", "nurse", ["Sat", "Sun"]),
+        Employee("Dawud Mir", "doctor", ["Fri"]),
+        Employee("Esra Butt", "doctor", ["Fri", "Mon"]),
+    ]
+    system = Roster(crew_list)
+    system.populate_roles("nurse", 2)
+    system.populate_roles("doctor")
+    
+    print("\n".join(system.get_formatted_rows()))
+    
+    swap1 = system.replace_worker(crew_list[0], crew_list[2], "Wed")
+    swap2 = system.replace_worker(crew_list[3], crew_list[4], "Mon")
+    print("swap:", swap1, swap2)
+    
+    print("Amna works", system.get_work_days(crew_list[0]))
+    print("problems:", check_violations(system, 2))
+    print("fairness:", get_role_variance(system), "busiest:", get_top_worker(system))
+    print(f"costs: Rs {get_total_payroll(system):,}")
+
+
+if __name__ == "__main__":
+    run_simulation()

@@ -1,0 +1,159 @@
+"""Appointments of a small clinic: booking, moving and listing them."""
+
+from datetime import datetime, timedelta
+
+
+OPENING_HOUR = 9
+CLOSING_HOUR = 17
+TIME_STEP = timedelta(minutes=15)
+
+
+class Appointment:
+    """One visit in the calendar."""
+
+    def __init__(self, patient, doctor, start_time, duration_minutes=15):
+        self.patient = patient
+        self.doctor = doctor
+        self.start_time = start_time
+        self.duration_minutes = duration_minutes
+        self.notes = []
+
+    def end_time(self):
+        return self.start_time + timedelta(minutes=self.duration_minutes)
+
+    def get_label(self):
+        return f"{self.start_time:%a %H:%M} {self.doctor:<7} {self.patient}"
+
+    def overlaps_with(self, other):
+        """True if both need the same doctor at the same time."""
+        if self.doctor != other.doctor:
+            return False
+        return self.start_time < other.end_time() and other.start_time < self.end_time()
+
+    def add_note(self, text):
+        text = text.strip()
+        if text:
+            self.notes.append(text)
+
+
+class Calendar:
+    """All appointments, in no particular order."""
+
+    def __init__(self):
+        self.appointments = []
+        self.cancelled_appointments = []
+
+    def book(self, patient, doctor, start_time, duration_minutes=15):
+        """Add a visit, or return None if it does not fit."""
+        new_appointment = Appointment(patient, doctor, start_time, duration_minutes)
+
+        if not is_within_business_hours(new_appointment):
+            return None
+
+        for existing in self.appointments:
+            if new_appointment.overlaps_with(existing):
+                return None
+
+        self.appointments.append(new_appointment)
+        return new_appointment
+
+    def next_free_slot(self, doctor, after_time, duration_minutes=15):
+        """The first moment from `after_time` on when the doctor has time."""
+        current_attempt = after_time
+        limit = after_time + timedelta(days=7)
+
+        while current_attempt < limit:
+            trial = Appointment("?", doctor, current_attempt, duration_minutes)
+            if (is_within_business_hours(trial) and 
+                    not any(trial.overlaps_with(existing) for existing in self.appointments)):
+                return current_attempt
+            current_attempt += TIME_STEP
+        return None
+
+    def get_workload_minutes(self):
+        workload = {}
+        for appointment in self.appointments:
+            workload[appointment.doctor] = workload.get(appointment.doctor, 0) + appointment.duration_minutes
+        return workload
+
+    def cancel(self, patient, start_time):
+        for appointment in list(self.appointments):
+            if appointment.patient == patient and appointment.start_time == start_time:
+                self.appointments.remove(appointment)
+                self.cancelled_appointments.append(appointment)
+                return True
+        return False
+
+    def get_appointments_on_date(self, date):
+        day_visits = [v for v in self.appointments if v.start_time.date() == date]
+        return sorted(day_visits, key=lambda v: (v.start_time, v.doctor))
+
+
+def is_within_business_hours(appointment):
+    # Weekdays are 0-4; 5 and 6 are weekend
+    if appointment.start_time.weekday() >= 5:
+        return False
+
+    end_time = appointment.end_time()
+    closing_limit = appointment.start_time.replace(hour=CLOSING_HOUR, minute=0)
+    
+    return (appointment.start_time.hour >= OPENING_HOUR and 
+            end_time <= closing_limit)
+
+
+def get_reminders(appointments, hours_ahead=24):
+    lines = []
+    for appointment in appointments:
+        reminder_time = appointment.start_time - timedelta(hours=hours_ahead)
+        lines.append(f"{reminder_time:%d %b %H:%M}: remind {appointment.patient}")
+    return lines
+
+
+def print_calendar_day(calendar, date):
+    visits = calendar.get_appointments_on_date(date)
+    print(f"-- {date} ({len(visits)} visits)")
+    for visit in visits:
+        note_marker = "*" if visit.notes else ""
+        print(f"  {visit.get_label()} {note_marker}")
+
+
+def calculate_longest_gap_minutes(appointments):
+    """The longest pause between two visits that follow each other."""
+    max_gap = timedelta(0)
+    for first, second in zip(appointments, appointments[1:]):
+        pause = second.start_time - first.end_time()
+        if pause > max_gap:
+            max_gap = pause
+    return int(max_gap.total_seconds() // 60)
+
+
+def main():
+    calendar = Calendar()
+    monday = datetime(2026, 3, 2, 9, 0)
+
+    calendar.book("Amna", "Rauf", monday, 30)
+    calendar.book("Bilal", "Rauf", monday + timedelta(minutes=30))
+    calendar.book("Celia", "Tariq", monday + timedelta(hours=2), 45)
+
+    print("clash:", calendar.book("Dawud", "Rauf", monday + timedelta(minutes=15)))
+
+    late_slot = calendar.next_free_slot("Rauf", monday, 60)
+    appointment_dawud = calendar.book("Dawud", "Rauf", late_slot, 60)
+    if appointment_dawud:
+        appointment_dawud.add_note(" bring the X-ray ")
+
+    print("sunday:", calendar.book("Esra", "Tariq", monday - timedelta(days=1)))
+    print_calendar_day(calendar, monday.date())
+
+    print("cancelled:", calendar.cancel("Bilal", monday + timedelta(minutes=30)))
+    print("workload:", sorted(calendar.get_workload_minutes().items()))
+
+    rauf_visits = [v for v in calendar.get_appointments_on_date(monday.date()) if v.doctor == "Rauf"]
+    print("gap:", calculate_longest_gap_minutes(rauf_visits))
+
+    for line in get_reminders(calendar.get_appointments_on_date(monday.date())):
+        print(line)
+
+
+if __name__ == "__main__":
+    main()

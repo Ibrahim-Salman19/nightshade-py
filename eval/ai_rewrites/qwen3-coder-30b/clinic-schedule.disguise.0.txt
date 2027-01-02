@@ -1,0 +1,139 @@
+"""Schedule management for a medical practice: scheduling, rescheduling and displaying."""
+
+from datetime import datetime, timedelta
+
+OPENING_HOUR, CLOSING_HOUR = 9, 17
+BLOCK_DURATION = timedelta(minutes=15)
+
+
+class Visit:
+    """Individual consultation entry in the schedule."""
+
+    def __init__(self, client, physician, begin_time, duration_minutes=15):
+        self.client = client
+        self.physician = physician
+        self.begin_time = begin_time
+        self.duration_minutes = duration_minutes
+        self.comments = list()
+
+    def finish(self):
+        return self.begin_time + timedelta(minutes=self.duration_minutes)
+
+    def summary(self):
+        return f"{self.begin_time:%a %H:%M} {self.physician:<7} {self.client}"
+
+    def conflicts(self, other):
+        """Determine if both require the same physician at overlapping times."""
+        if self.physician != other.physician:
+            return False
+        else:
+            return self.begin_time < other.finish() and other.begin_time < self.finish()
+
+    def append_comment(self, content):
+        content = content.strip()
+        if content:
+            self.comments.append(content)
+
+
+class Schedule:
+    """Collection of all scheduled visits, unordered."""
+
+    def __init__(self):
+        self.entries = list()
+        self.removed = list()
+
+    def schedule_visit(self, client, physician, begin_time, duration_minutes=15):
+        """Add a consultation, or return None if it cannot be accommodated."""
+        appointment = Visit(client, physician, begin_time, duration_minutes)
+        if not within_business_hours(appointment):
+            return None
+        else:
+            for other in self.entries:
+                if appointment.conflicts(other):
+                    return
+            self.entries.append(appointment)
+            return appointment
+
+    def find_opening(self, physician, starting_point, duration_minutes=15):
+        """The earliest available time from `starting_point` onwards for the physician."""
+        current_time = starting_point
+        while current_time < starting_point + timedelta(days=7):
+            trial = Visit("?", physician, current_time, duration_minutes)
+            if within_business_hours(trial) and not any(trial.conflicts(v) for v in self.entries):
+                return current_time
+            current_time += BLOCK_DURATION
+        return None
+
+    def load_distribution(self):
+        minutes_count = {}
+        for appointment in self.entries:
+            minutes_count[appointment.physician] = minutes_count.get(appointment.physician, 0) + appointment.duration_minutes
+        return minutes_count
+
+    def remove_visit(self, client, start_time):
+        for appointment in list(self.entries):
+            if appointment.client == client and appointment.begin_time == start_time:
+                self.entries.remove(appointment)
+                self.removed.append(appointment)
+                return True
+        return False
+
+    def daily_visits(self, date):
+        found = [v for v in self.entries if v.begin_time.date() == date]
+        return sorted(found, key=lambda v: (v.begin_time, v.physician))
+
+
+def alerts(visits, hours=24):
+    lines = []
+    for appointment in visits:
+        alert_time = appointment.begin_time - timedelta(hours=hours)
+        lines.append(f"{alert_time:%d %b %H:%M}: notify {appointment.client}")
+    return lines
+
+
+def within_business_hours(appointment):
+    if appointment.begin_time.weekday() >= 5:
+        return False
+    else:
+        finish_time = appointment.finish()
+        close_time = appointment.begin_time.replace(hour=CLOSING_HOUR, minute=0)
+        return appointment.begin_time.hour >= OPENING_HOUR and finish_time <= close_time
+
+
+def display_daily(schedule, date):
+    appointments = schedule.daily_visits(date)
+    print(f"-- {date} ({len(appointments)} consultations)")
+    for appointment in appointments:
+        print("  ", appointment.summary(), "" if not appointment.comments else "*")
+
+
+def maximum_pause(visits):
+    """The longest interval between consecutive consultations."""
+    max_interval = timedelta(0)
+    for first, second in zip(visits, visits[1:]):
+        rest_time = second.begin_time - first.finish()
+        if rest_time > max_interval:
+            max_interval = rest_time
+    return int(max_interval.total_seconds() // 60)
+
+
+def main():
+    schedule = Schedule()
+    monday_date = datetime(2026, 3, 2, 9, 0)
+    schedule.schedule_visit("Amna", "Rauf", monday_date, 30)
+    schedule.schedule_visit("Bilal", "Rauf", monday_date + timedelta(minutes=30))
+    schedule.schedule_visit("Celia", "Tariq", monday_date + timedelta(hours=2), 45)
+    print("conflict:", schedule.schedule_visit("Dawud", "Rauf", monday_date + timedelta(minutes=15)))
+    next_available = schedule.find_opening("Rauf", monday_date, 60)
+    schedule.schedule_visit("Dawud", "Rauf", next_available, 60).append_comment(" bring the X-ray ")
+    print("weekend:", schedule.schedule_visit("Esra", "Tariq", monday_date - timedelta(days=1)))
+    display_daily(schedule, monday_date.date())
+    print("canceled:", schedule.remove_visit("Bilal", monday_date + timedelta(minutes=30)))
+    print("workload:", sorted(schedule.load_distribution().items()))
+    print("interval:", maximum_pause([v for v in schedule.daily_visits(monday_date.date()) if v.physician == "Rauf"]))
+    for line in alerts(schedule.daily_visits(monday_date.date())):
+        print(line)
+
+
+if __name__ == "__main__":
+    main()

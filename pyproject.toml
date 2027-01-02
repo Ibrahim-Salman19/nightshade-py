@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nightshade-py"
+description = "Keyed, behaviour-preserving provenance fingerprints for Python source code"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ibrahim Salman" }]
+dynamic = ["version"]
+keywords = ["watermark", "provenance", "ast", "source-code"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+gemini = ["google-genai>=1.20,<2"]
+dev = ["pytest>=8", "ruff==0.17.8", "mypy==2.5.0"] # exact, so CI does not change by itself
+
+[project.scripts]
+nightshade = "nightshade.cli:main"
+
+[project.urls]
+Homepage = "https://nightshade-py.vercel.app"
+Source = "https://github.com/Ibrahim-Salman19/nightshade-py"
+
+[tool.setuptools]
+packages = ["nightshade"]
+
+[tool.setuptools.package-data]
+nightshade = ["py.typed"]
+
+[tool.setuptools.dynamic]
+version = { attr = "nightshade.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["samples", "tests/data"] # fingerprinted code: do not touch
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "RUF", "PT"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",
+    "SIM102", # nested ifs often read better than one long condition
+]
+
+[tool.mypy]
+packages = ["nightshade"]
+strict = true
+python_version = "3.10"
+
+[[tool.mypy.overrides]]
+module = ["google.*"]
+ignore_missing_imports = true

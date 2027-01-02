@@ -1,11 +1,11 @@
-"""Correctness tests: run with `python3 -m pytest -q tests` or `python3 tests/test_watermark.py`.
+"""Correctness tests that need only Python: `python3 tests/test_watermark.py`, or pytest.
 
 The main test is differential: we fingerprint real stdlib modules, import the
 marked copy next to the original, and compare their outputs on thousands of
 random inputs.
 """
+
 import ast
-import importlib.util
 import os
 import random
 import sys
@@ -14,7 +14,7 @@ import types
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from nightshade.watermark import detect, embed, equivalent  # noqa: E402
+from nightshade import detect, embed, equivalent  # noqa: E402
 
 KEY = "test-key-123"
 STDLIB = os.path.dirname(os.__file__)
@@ -28,14 +28,15 @@ def _load(name, src):
 
 
 def _marked(modname):
-    src = open(os.path.join(STDLIB, modname + ".py"), encoding="utf-8").read()
+    with open(os.path.join(STDLIB, modname + ".py"), encoding="utf-8") as fh:
+        src = fh.read()
     r = embed(src, KEY)
     assert r["equivalent"], modname
     return src, r
 
 
 def test_roundtrip_detects_and_wrong_key_does_not():
-    src, r = _marked("textwrap")
+    _, r = _marked("textwrap")
     assert r["n_sites"] >= 8
     d = detect(r["marked"], KEY)
     assert d["p"] < 1e-3
@@ -51,7 +52,8 @@ def test_survives_reformat_and_comment_strip():
 def test_comments_and_formatting_are_preserved():
     src = "def f(x):\n    # keep me\n    out = []  # and me\n    return out\n"
     r = embed(src, "k")
-    assert "# keep me" in r["marked"] and "# and me" in r["marked"]
+    assert "# keep me" in r["marked"]
+    assert "# and me" in r["marked"]
 
 
 def test_shadowed_builtin_is_not_touched():
@@ -107,7 +109,8 @@ def test_wrong_key_control_is_calibrated():
         marked = embed(fh.read(), "k1")["marked"]
     d = detect(marked, "k1")
     c = d["control"]
-    assert c["keys"] >= 100 and c["n"] == d["n"]
+    assert c["keys"] >= 100
+    assert c["n"] == d["n"]
     assert 0.35 <= c["k"] / c["n"] <= 0.65
     assert c["frac_p05"] < 0.12
     assert c["p_empirical"] < 0.01  # the real key beats essentially every wrong key

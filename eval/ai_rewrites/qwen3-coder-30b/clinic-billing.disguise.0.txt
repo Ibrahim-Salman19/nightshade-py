@@ -1,0 +1,132 @@
+"""Financial records, settlements and late reminders."""
+
+from datetime import date
+
+FEE_RATE = {"checkup": 0, "test": 5, "medication": 17}
+COMPANIES = {"HealthFirst": 80, "Guardian": 60}
+
+
+def company_coverage(company, value):
+    """Calculate what the company covers. Unknown companies cover nothing."""
+    if company in COMPANIES:
+        return round(value * COMPANIES[company] / 100, 2)
+    else:
+        return 0
+
+
+def currency(value):
+    prefix = "-" if value < 0 else ""
+    return f"{prefix}Rs {abs(value):,.2f}"
+
+
+def fee_for(type_name, value):
+    rate = FEE_RATE.get(type_name)
+    if rate is None:
+        raise ValueError(f"unknown type: {type_name}")
+    return round(value * rate / 100, 2)
+
+
+class Receipt:
+    identifier = 0
+
+    def __init__(self, client, issued_date, company=None):
+        Receipt.identifier += 1
+        self.id_number = Receipt.identifier
+        self.client = client
+        self.issued_date = issued_date
+        self.company = company
+        self.entries = list()
+        self.settlements = list()
+
+    def is_past_due(self, current_date, days=30):
+        if self.remaining_balance() <= 0:
+            return False
+        return (current_date - self.issued_date).days > days
+
+    def settle(self, date_paid, amount):
+        """Record a payment. Returns the excess if overpaid."""
+        surplus = 0
+        if amount > self.remaining_balance():
+            surplus = amount - self.remaining_balance()
+            amount = self.remaining_balance()
+        self.settlements.append((date_paid, amount))
+        return round(surplus, 2)
+
+    def include(self, type_name, description, amount):
+        """Add an entry and return the receipt for chaining."""
+        if amount <= 0:
+            raise ValueError("amounts must be positive")
+        self.entries.append((type_name, description, amount, fee_for(type_name, amount)))
+        return self
+
+    def patient_owed(self):
+        total = self.grand_total()
+        return total - company_coverage(self.company, total)
+
+    def grand_total(self):
+        return sum(amount + tax for _, _, amount, tax in self.entries)
+
+    def remaining_balance(self):
+        return round(self.patient_owed() - self.total_paid(), 2)
+
+    def total_paid(self):
+        return sum(amount for _, amount in self.settlements)
+
+
+def earnings_per_month(receipts):
+    months = {}
+    for receipt in receipts:
+        for date_paid, amount in receipt.settlements:
+            key = date_paid.strftime("%Y-%m")
+            months.setdefault(key, list()).append(amount)
+    return {month: round(sum(parts), 2) for month, parts in sorted(months.items())}
+
+
+def show_receipt(receipt):
+    print(f"Receipt {receipt.id_number:03} for {receipt.client}, {receipt.issued_date}")
+    for type_name, description, amount, tax in receipt.entries:
+        extra = f" + {currency(tax)} fee" if tax else ""
+        print(f"  {type_name:<6}{description:<18}{currency(amount):>14}{extra}")
+    print(f"  total {currency(receipt.grand_total())}, patient owes {currency(receipt.remaining_balance())}")
+
+
+def reminder(receipt, current_date):
+    """Generate a letter for late payments. Tone gets harsher with delay."""
+    overdue_days = (current_date - receipt.issued_date).days - 30
+    if overdue_days > 60:
+        tone = "Final alert"
+    elif overdue_days > 30:
+        tone = "Second notice"
+    else:
+        tone = "Notice"
+    return f"{tone}: {receipt.client}, please settle {currency(receipt.remaining_balance())} ({overdue_days} days delayed)"
+
+
+def top_debtors(receipts, n=2):
+    outstanding = [r for r in receipts if r.remaining_balance() > 0]
+    outstanding.sort(key=lambda r: (-r.remaining_balance(), r.client))
+    return [(r.client, r.remaining_balance()) for r in outstanding[:n]]
+
+
+def main():
+    first = Receipt("Zara", date(2026, 1, 5), "HealthFirst")
+    first.include("checkup", "initial visit", 2500).include("test", "blood test", 1200)
+    second = Receipt("David", date(2026, 1, 20))
+    second.include("medication", "antibiotics", 640.5).include("checkup", "follow-up visit", 1500)
+    third = Receipt("Eva", date(2026, 3, 1), "Unknown")
+    third.include("test", "x-ray scan", 3000)
+    receipts = [first, second, third]
+    print("change:", currency(first.settle(date(2026, 1, 9), 1000)))
+    second.settle(date(2026, 2, 2), 500)
+    for receipt in receipts:
+        show_receipt(receipt)
+    today = date(2026, 4, 10)
+    for receipt in receipts:
+        if receipt.is_past_due(today):
+            print(reminder(receipt, today))
+    print(earnings_per_month(receipts))
+    print(top_debtors(receipts))
+
+
+if __name__ == "__main__":
+    main()

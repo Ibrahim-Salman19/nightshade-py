@@ -1,0 +1,181 @@
+"""Stock of the clinic's pharmacy, batch by batch."""
+
+from collections import defaultdict
+from datetime import date, timedelta
+
+
+LOW_STOCK_THRESHOLD = 20
+
+
+class Batch:
+    def __init__(self, drug_name, code, units, expiry_date):
+        self.drug_name = drug_name
+        self.code = code
+        self.units = units
+        self.expiry_date = expiry_date
+
+    def is_expired(self, reference_date):
+        return self.expiry_date <= reference_date
+
+    def describe(self):
+        return f"{self.code}: {self.units} x {self.drug_name}, best before {self.expiry_date:%m/%Y}"
+
+    def consume(self, amount_requested):
+        """Remove up to `amount_requested` units and return how many were actually taken."""
+        taken = min(amount_requested, self.units)
+        self.units -= taken
+        return taken
+
+
+class Pharmacy:
+    """Manages batches of drugs on the shelf and maintains a dispensing log."""
+
+    def __init__(self):
+        self.shelf = []
+        self.dispensing_log = []
+
+    def get_available_stock(self, drug_name, reference_date):
+        return sum(
+            batch.units 
+            for batch in self.shelf 
+            if batch.drug_name == drug_name and not batch.is_expired(reference_date)
+        )
+
+    def dispense(self, drug_name, amount_needed, reference_date):
+        """Give out the oldest usable batches first. All or nothing."""
+        if self.get_available_stock(drug_name, reference_date) < amount_needed:
+            return []
+
+        dispensed_items = []
+        remaining_to_dispense = amount_needed
+
+        # Sort by expiry to ensure First-Expiry-First-Out (FEFO)
+        sorted_batches = sorted(self.shelf, key=lambda batch: batch.expiry_date)
+
+        for batch in sorted_batches:
+            if remaining_to_dispense == 0:
+                break
+
+            is_target_drug = batch.drug_name == drug_name
+            is_usable = not batch.is_expired(reference_date)
+
+            if is_target_drug and is_usable:
+                taken = batch.consume(remaining_to_dispense)
+                if taken > 0:
+                    remaining_to_dispense -= taken
+                    dispensed_items.append((batch.code, taken))
+
+        total_units_dispensed = sum(count for _, count in dispensed_items)
+        self.dispensing_log.append((reference_date, drug_name, total_units_dispensed))
+        return dispensed_items
+
+    def receive(self, drug_name, code, units, expiry_date):
+        for batch in self.shelf:
+            if batch.code == code:
+                batch.units += units
+                return batch
+
+        new_batch = Batch(drug_name, code, units, expiry_date)
+        self.shelf.append(new_batch)
+        return new_batch
+
+    def get_low_stock_drugs(self, reference_date):
+        """Returns names of drugs with fewer than LOW_STOCK_THRESHOLD usable units."""
+        unique_drug_names = sorted({batch.drug_name for batch in self.shelf})
+        return [
+            name for name in unique_drug_names 
+            if self.get_available_stock(name, reference_date) < LOW_STOCK_THRESHOLD
+        ]
+
+    def discard_expired_batches(self, reference_date):
+        """Remove expired batches from the shelf and return their codes."""
+        expired_batches = [batch for batch in self.shelf if batch.is_expired(reference_date)]
+        self.shelf = [batch for batch in self.shelf if not batch.is_expired(reference_date)]
+        return [batch.code for batch in expired_batches]
+
+    def get_expiring_soon_codes(self, reference_date, days_threshold=60):
+        limit_date = reference_date + timedelta(days=days_threshold)
+        return [
+            batch.code 
+            for batch in self.shelf 
+            if reference_date < batch.expiry_date <= limit_date
+        ]
+
+
+def generate_bar_chart(usage_data, width=20):
+    if not usage_data:
+        return []
+
+    max_value = max(usage_data.values())
+    rows = []
+    for drug_name, total_units in sorted(usage_data.items()):
+        # Calculate bar length relative to the maximum value found
+        bar_length = round((total_units / max_value) * width)
+        bar = '#' * bar_length
+        rows.append(f"{drug_name:<12}{bar} {total_units}")
+    return rows
+
+
+def check_drug_interaction(drug_a, drug_b):
+    """Checks if two drugs have a known dangerous interaction."""
+    forbidden_pairs = [("aspirin", "warfarin"), ("codeine", "tramadol")]
+    return (drug_a, drug_b) in forbidden_pairs or (drug_b, drug_a) in forbidden_pairs
+
+
+def calculate_tablets_needed(dose, strength, days):
+    """Calculates total tablets needed, ensuring whole tablets are accounted for."""
+    # Ceiling division to get units per day
+    units_per_day = -(-dose // strength)
+    return int(units_per_day * days)
+
+
+def calculate_usage_totals(log):
+    totals = defaultdict(int)
+    for _, drug_name, units in log:
+        totals[drug_name] += units
+    return dict(totals)
+
+
+def calculate_daily_dose(weight, mg_per_kg, max_mg_limit):
+    """Calculates milligrams per day for a patient, capped at a maximum."""
+    calculated_dose = weight * mg_per_kg
+    return min(calculated_dose, max_mg_limit)
+
+
+def main():
+    today = date(2026, 5, 4)
+    pharmacy = Pharmacy()
+
+    # Setup initial stock
+    pharmacy.receive("aspirin", "A1", 30, date(2026, 6, 1))
+    pharmacy.receive("aspirin", "A2", 50, date(2027, 1, 1))
+    pharmacy.receive("codeine", "C1", 12, date(2026, 5, 1))
+    pharmacy.receive("warfarin", "W1", 15, date(2028, 2, 1))
+
+    # Demonstrate receiving more of an existing batch
+    updated_batch = pharmacy.receive("aspirin", "A2", 10, date(2027, 1, 1))
+    print(updated_batch.describe())
+
+    # Calculate and dispense dosage
+    patient_dose = calculate_daily_dose(62, 15, 900)
+    needed_tablets = calculate_tablets_needed(patient_dose, 300, 14)
+    
+    print("need", needed_tablets, "->", pharmacy.dispense("aspirin", needed_tablets, today))
+
+    # Check stock levels and expiry warnings
+    print("codeine:", pharmacy.dispense("codeine", 5, today), pharmacy.get_available_stock("codeine", today))
+    print("soon:", pharmacy.get_expiring_soon_codes(today), "low:", pharmacy.get_low_stock_drugs(today))
+
+    # Cleanup and interaction checks
+    print("thrown away:", pharmacy.discard_expired_batches(today))
+    print("together?", check_drug_interaction("warfarin", "aspirin"), check_drug_interaction("aspirin", "codeine"))
+
+    # Final dispensing and reporting
+    pharmacy.dispense("warfarin", 7, today)
+    usage_report = calculate_usage_totals(pharmacy.dispensing_log)
+    for row in generate_bar_chart(usage_report):
+        print(row)
+
+
+if __name__ == "__main__":
+    main()
