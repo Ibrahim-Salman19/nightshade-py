@@ -10,6 +10,7 @@ updates:
     ignore: # major versions need a person: the Gemini client is tested against 1.x
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "tenacity" # google-genai limits its version, and Dependabot does not see that
   - package-ecosystem: github-actions
     directory: /
     schedule:
